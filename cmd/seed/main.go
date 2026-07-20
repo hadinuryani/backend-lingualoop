@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"path/filepath"
 
 	"backend-lingualoop/config"
 	"backend-lingualoop/database"
@@ -15,16 +16,18 @@ func main() {
 	db := database.ConnectDB()
 	defer db.Close()
 
-	log.Println("================================================")
 	log.Println("   LinguaLoop - Database Seeder")
-	log.Println("================================================")
 
 	// Jalankan seeder admin
-	if err := database.SeedAdmin(db); err != nil {
-		log.Fatalf("❌ Seeder gagal: %v\n", err)
+	if err := database.SeedUsers(db); err != nil {
+		log.Fatalf(" Gagal seeding user accounts: %v", err)
 	}
 
-	log.Println("================================================")
+	// Jalankan seeder wilayah Indonesia
+	csvDir := filepath.Join("Wilayah-Indonesia-Beserta-Kode-Pos", "CSV")
+	if err := database.SeedWilayah(db, csvDir); err != nil {
+		log.Fatalf(" Gagal seeding wilayah Indonesia: %v", err)
+	}
+
 	log.Println("   Proses seeding selesai!")
-	log.Println("================================================")
 }
