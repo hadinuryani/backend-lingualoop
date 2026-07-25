@@ -12,6 +12,7 @@ import (
 	"backend-lingualoop/internal/modules/class"
 	"backend-lingualoop/internal/modules/dashboard"
 	"backend-lingualoop/internal/modules/major"
+	"backend-lingualoop/internal/modules/material"
 	"backend-lingualoop/internal/modules/student"
 	"backend-lingualoop/internal/modules/subject"
 	"backend-lingualoop/internal/modules/teacher"
@@ -86,6 +87,7 @@ func SetupApp(db *sql.DB, isProduction bool) *gin.Engine {
 		authenticated := v1.Group("")
 		authenticated.Use(middleware.RequireAuth(jwtManager, db))
 		announcement.RegisterRoute(authenticated, db)
+		material.RegisterRoute(authenticated, db)
 	}
 
 	// 5. Mount Swagger UI (Hanya jika bukan production)
