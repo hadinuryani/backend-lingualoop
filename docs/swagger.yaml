@@ -602,6 +602,23 @@ definitions:
       username:
         type: string
     type: object
+  teacher_portal.TeacherClassResponse:
+    properties:
+      capacity:
+        type: integer
+      enrolled:
+        type: integer
+      id:
+        type: string
+      major:
+        type: string
+      name:
+        type: string
+      room:
+        type: string
+      subject:
+        type: string
+    type: object
 host: localhost:8080
 info:
   contact: {}
@@ -2191,6 +2208,59 @@ paths:
       summary: Update subject
       tags:
       - Subjects
+  /teacher-portal/classes:
+    get:
+      description: Get a list of classes assigned to the currently authenticated teacher
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DefaultResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/teacher_portal.TeacherClassResponse'
+                  type: array
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.DefaultResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.DefaultResponse'
+      security:
+      - BearerAuth: []
+      summary: Get teacher's classes
+      tags:
+      - Teacher Portal
+  /teacher-portal/schedules:
+    get:
+      description: Get today's and weekly schedule for the authenticated teacher
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.DefaultResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.DefaultResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.DefaultResponse'
+      security:
+      - BearerAuth: []
+      summary: Get teacher's schedules
+      tags:
+      - Teacher Portal
   /teachers:
     get:
       description: Get a list of all teachers

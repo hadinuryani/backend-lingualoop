@@ -75,3 +75,6 @@ http://localhost:8080/swagger/index.html
                         |_____|_|_| |_|\__, |\__,_|\__,_|_____\___/ \___/| .__/
                                         |___/                            |_|
 ```
+
+
+go run github.com/swaggo/swag/cmd/swag@latest init -g cmd/api/main.go
