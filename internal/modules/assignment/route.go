@@ -1,0 +1,22 @@
+package assignment
+
+import (
+	"database/sql"
+
+	"github.com/gin-gonic/gin"
+)
+
+func RegisterRoute(router *gin.RouterGroup, db *sql.DB) {
+	repo := NewRepository(db)
+	service := NewService(repo)
+	handler := NewHandler(service)
+
+	// Class Assignment Routes
+	router.GET("/classes/:id/assignments", handler.GetClassAssignments)
+	router.POST("/classes/:id/assignments", handler.CreateAssignment)
+
+	// Single Assignment Routes
+	router.GET("/assignments/:id", handler.GetAssignmentByID)
+	router.PUT("/assignments/:id", handler.UpdateAssignment)
+	router.DELETE("/assignments/:id", handler.DeleteAssignment)
+}
