@@ -22,7 +22,6 @@ type Repository interface {
 	CreateMaterial(ctx context.Context, classID, userID string, req CreateMaterialRequest) (*MaterialResponse, error)
 	UpdateMaterial(ctx context.Context, materialID string, req UpdateMaterialRequest) (*MaterialResponse, error)
 	DeleteMaterial(ctx context.Context, materialID string) error
-
 	RenameTopic(ctx context.Context, classID, oldTopic, newTopic string) error
 	DeleteTopic(ctx context.Context, classID, topic string) error
 }
@@ -87,7 +86,7 @@ func (r *repository) GetMaterialsByClassID(ctx context.Context, classID string, 
 	query := `
 		SELECT 
 			m.id, mc.class_id, COALESCE(m.subject_id, '') as subject_id, COALESCE(subj.name, 'Materi Umum') as subject_name,
-			m.topic, m.title, COALESCE(m.description, '') as description,
+			m.title, COALESCE(m.topic, 'Tidak ada topik') as topic, COALESCE(m.description, '') as description,
 			t.user_id as teacher_user_id, u.full_name as teacher_name, u.role as teacher_role,
 			m.created_at,
 			COUNT(*) OVER() AS total_count
@@ -103,12 +102,12 @@ func (r *repository) GetMaterialsByClassID(ctx context.Context, classID string, 
 
 	rows, err := r.db.QueryContext(ctx, query, classID, pagination.Limit, pagination.Offset)
 	if err != nil {
-		return nil, 0, fmt.Errorf("gagal query materi kelas: %w", err)
+		return nil, 0, fmt.Errorf("gagal query daftar materi: %w", err)
 	}
 	defer rows.Close()
 
 	var list []MaterialResponse
-	var matIDs []string
+	var materialIDs []string
 	total := 0
 
 	for rows.Next() {
@@ -118,7 +117,7 @@ func (r *repository) GetMaterialsByClassID(ctx context.Context, classID string, 
 
 		err := rows.Scan(
 			&mat.ID, &mat.ClassID, &mat.SubjectID, &mat.SubjectName,
-			&mat.Topic, &mat.Title, &mat.Description,
+			&mat.Title, &mat.Topic, &mat.Description,
 			&teacherUserID, &teacherName, &teacherRole,
 			&createdAt, &total,
 		)
@@ -132,23 +131,35 @@ func (r *repository) GetMaterialsByClassID(ctx context.Context, classID string, 
 		mat.Attachments = []MaterialFileDTO{}
 
 		list = append(list, mat)
-		matIDs = append(matIDs, mat.ID)
+		materialIDs = append(materialIDs, mat.ID)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, 0, fmt.Errorf("gagal iterasi materi: %w", err)
 	}
 
-	if len(matIDs) == 0 {
-		return []MaterialResponse{}, 0, nil
+	// Edge-case Pagination Fix: If out-of-bounds page returns 0 rows, perform count fallback query
+	if len(materialIDs) == 0 {
+		var actualTotal int
+		countQuery := `
+			SELECT COUNT(*) 
+			FROM materials m
+			JOIN material_classes mc ON mc.material_id = m.id
+			WHERE mc.class_id = ? AND m.deleted_at IS NULL AND mc.deleted_at IS NULL
+		`
+		if errCount := r.db.QueryRowContext(ctx, countQuery, classID).Scan(&actualTotal); errCount == nil {
+			total = actualTotal
+		}
+		return []MaterialResponse{}, total, nil
 	}
 
-	attachmentsMap, err := r.batchGetMaterialFiles(ctx, matIDs)
+	attachmentsMap, err := r.batchGetAttachments(ctx, materialIDs)
 	if err != nil {
-		return nil, 0, fmt.Errorf("gagal batch material files: %w", err)
+		return nil, 0, fmt.Errorf("gagal batch attachments: %w", err)
 	}
 
 	for i := range list {
-		if atts, ok := attachmentsMap[list[i].ID]; ok {
+		matID := list[i].ID
+		if atts, ok := attachmentsMap[matID]; ok {
 			list[i].Attachments = atts
 		}
 	}
@@ -160,7 +171,7 @@ func (r *repository) GetMaterialByID(ctx context.Context, materialID string) (*M
 	query := `
 		SELECT 
 			m.id, mc.class_id, COALESCE(m.subject_id, '') as subject_id, COALESCE(subj.name, 'Materi Umum') as subject_name,
-			m.topic, m.title, COALESCE(m.description, '') as description,
+			m.title, COALESCE(m.topic, 'Tidak ada topik') as topic, COALESCE(m.description, '') as description,
 			t.user_id as teacher_user_id, u.full_name as teacher_name, u.role as teacher_role,
 			m.created_at
 		FROM materials m
@@ -178,7 +189,7 @@ func (r *repository) GetMaterialByID(ctx context.Context, materialID string) (*M
 
 	err := r.db.QueryRowContext(ctx, query, materialID).Scan(
 		&mat.ID, &mat.ClassID, &mat.SubjectID, &mat.SubjectName,
-		&mat.Topic, &mat.Title, &mat.Description,
+		&mat.Title, &mat.Topic, &mat.Description,
 		&teacherUserID, &teacherName, &teacherRole,
 		&createdAt,
 	)
@@ -193,10 +204,11 @@ func (r *repository) GetMaterialByID(ctx context.Context, materialID string) (*M
 	mat.CreatedAt = createdAt
 	mat.Date = createdAt.Format("02 Jan 2006 15:04")
 
-	attachmentsMap, err := r.batchGetMaterialFiles(ctx, []string{mat.ID})
+	attachmentsMap, err := r.batchGetAttachments(ctx, []string{mat.ID})
 	if err != nil {
 		return nil, err
 	}
+
 	mat.Attachments = attachmentsMap[mat.ID]
 	if mat.Attachments == nil {
 		mat.Attachments = []MaterialFileDTO{}
@@ -207,35 +219,36 @@ func (r *repository) GetMaterialByID(ctx context.Context, materialID string) (*M
 
 func (r *repository) GetClassTopics(ctx context.Context, classID string) ([]string, error) {
 	query := `
-		SELECT DISTINCT m.topic
+		SELECT DISTINCT COALESCE(NULLIF(TRIM(m.topic), ''), 'Tidak ada topik') as topic
 		FROM materials m
 		JOIN material_classes mc ON mc.material_id = m.id
 		WHERE mc.class_id = ? AND m.deleted_at IS NULL AND mc.deleted_at IS NULL
 	`
+
 	rows, err := r.db.QueryContext(ctx, query, classID)
 	if err != nil {
-		return nil, fmt.Errorf("gagal query daftar topik: %w", err)
+		return nil, fmt.Errorf("gagal query topik kelas: %w", err)
 	}
 	defer rows.Close()
 
-	topicsMap := make(map[string]bool)
-
+	topicSet := make(map[string]bool)
 	for rows.Next() {
 		var topic string
 		if err := rows.Scan(&topic); err != nil {
 			return nil, fmt.Errorf("gagal scan topik: %w", err)
 		}
+		topic = strings.TrimSpace(topic)
 		if topic == "" {
 			topic = "Tidak ada topik"
 		}
-		topicsMap[topic] = true
+		topicSet[topic] = true
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("gagal iterasi topik: %w", err)
 	}
 
 	var topics []string
-	for t := range topicsMap {
+	for t := range topicSet {
 		topics = append(topics, t)
 	}
 
@@ -269,14 +282,17 @@ func (r *repository) CreateMaterial(ctx context.Context, classID, userID string,
 		return nil, fmt.Errorf("gagal mengambil ID guru: %w", err)
 	}
 
-	// 2. Fetch active Academic Year ID
-	var academicYearID string
-	queryAy := `SELECT id FROM academic_years WHERE status = 'Aktif' AND deleted_at IS NULL LIMIT 1`
-	if err := tx.QueryRowContext(ctx, queryAy).Scan(&academicYearID); err != nil {
+	// 2. Fetch active Academic Year ID and Semester
+	var academicYearID, semesterVal string
+	queryAy := `SELECT id, semester FROM academic_years WHERE status = 'Aktif' AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 1`
+	if err := tx.QueryRowContext(ctx, queryAy).Scan(&academicYearID, &semesterVal); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrAcademicYearNotFound
 		}
 		return nil, fmt.Errorf("gagal mengambil tahun akademik aktif: %w", err)
+	}
+	if semesterVal == "" {
+		return nil, ErrAcademicYearInvalid
 	}
 
 	// 3. Direct sql.NullString scan for subject assignment
@@ -290,13 +306,11 @@ func (r *repository) CreateMaterial(ctx context.Context, classID, userID string,
 	err = tx.QueryRowContext(ctx, queryContext, classID, teacherID, academicYearID).Scan(&subjectID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			// Check if teacher is homeroom teacher of this class
 			var isHomeroom int
 			_ = tx.QueryRowContext(ctx, `SELECT 1 FROM classes WHERE id = ? AND homeroom_teacher_id = ? AND deleted_at IS NULL`, classID, teacherID).Scan(&isHomeroom)
 			if isHomeroom != 1 {
 				return nil, ErrTeacherNotAssignedToClass
 			}
-			// Homeroom teacher creating general material -> subject_id IS NULL
 			subjectID = sql.NullString{Valid: false}
 		} else {
 			return nil, fmt.Errorf("gagal verifikasi penugasan guru di kelas: %w", err)
@@ -306,14 +320,14 @@ func (r *repository) CreateMaterial(ctx context.Context, classID, userID string,
 	materialID := uuid.New().String()
 	queryMat := `
 		INSERT INTO materials (id, teacher_id, subject_id, academic_year_id, semester, title, topic, description, content_type, status, created_at, updated_at)
-		VALUES (?, ?, ?, ?, 'GANJIL', ?, ?, ?, 'FILE', 'PUBLISHED', NOW(), NOW())
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'FILE', 'PUBLISHED', NOW(), NOW())
 	`
-	topicVal := req.Topic
+	topicVal := strings.TrimSpace(req.Topic)
 	if topicVal == "" {
 		topicVal = "Tidak ada topik"
 	}
 
-	if _, err := tx.ExecContext(ctx, queryMat, materialID, teacherID, subjectID, academicYearID, req.Title, topicVal, req.Description); err != nil {
+	if _, err := tx.ExecContext(ctx, queryMat, materialID, teacherID, subjectID, academicYearID, semesterVal, req.Title, topicVal, req.Description); err != nil {
 		return nil, fmt.Errorf("gagal menyimpan materi: %w", err)
 	}
 
@@ -324,17 +338,9 @@ func (r *repository) CreateMaterial(ctx context.Context, classID, userID string,
 		return nil, fmt.Errorf("gagal menghubungkan materi ke kelas: %w", err)
 	}
 
-	// Insert Files/Attachments
-	for idx, att := range req.Attachments {
-		fileID := uuid.New().String()
-		queryFile := `
-			INSERT INTO material_files (id, material_id, file_url, file_name, file_type, file_size, sort_order, uploaded_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, NOW())
-		`
-		sizeBytes := parseSizeBytes(att.Size)
-		if _, err := tx.ExecContext(ctx, queryFile, fileID, materialID, att.URL, att.Name, att.Type, sizeBytes, idx+1); err != nil {
-			return nil, fmt.Errorf("gagal menyimpan file materi: %w", err)
-		}
+	// Material Files
+	if err := insertMaterialFiles(ctx, tx, materialID, req.Attachments); err != nil {
+		return nil, err
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -351,12 +357,15 @@ func (r *repository) UpdateMaterial(ctx context.Context, materialID string, req 
 	}
 	defer tx.Rollback()
 
-	topicVal := req.Topic
+	topicVal := strings.TrimSpace(req.Topic)
 	if topicVal == "" {
 		topicVal = "Tidak ada topik"
 	}
 
-	queryMat := `UPDATE materials SET title = ?, topic = ?, description = ?, updated_at = NOW() WHERE id = ? AND deleted_at IS NULL`
+	queryMat := `
+		UPDATE materials SET title = ?, topic = ?, description = ?, updated_at = NOW()
+		WHERE id = ? AND deleted_at IS NULL
+	`
 	res, err := tx.ExecContext(ctx, queryMat, req.Title, topicVal, req.Description, materialID)
 	if err != nil {
 		return nil, fmt.Errorf("gagal update materi: %w", err)
@@ -369,21 +378,13 @@ func (r *repository) UpdateMaterial(ctx context.Context, materialID string, req 
 		return nil, ErrMaterialNotFound
 	}
 
-	// Replace Files
-	if _, err := tx.ExecContext(ctx, `DELETE FROM material_files WHERE material_id = ?`, materialID); err != nil {
-		return nil, fmt.Errorf("gagal mereset file materi lama: %w", err)
+	// Soft delete old attachment files
+	if _, err := tx.ExecContext(ctx, `UPDATE material_files SET deleted_at = NOW() WHERE material_id = ? AND deleted_at IS NULL`, materialID); err != nil {
+		return nil, fmt.Errorf("gagal mereset lampiran lama: %w", err)
 	}
 
-	for idx, att := range req.Attachments {
-		fileID := uuid.New().String()
-		queryFile := `
-			INSERT INTO material_files (id, material_id, file_url, file_name, file_type, file_size, sort_order, uploaded_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, NOW())
-		`
-		sizeBytes := parseSizeBytes(att.Size)
-		if _, err := tx.ExecContext(ctx, queryFile, fileID, materialID, att.URL, att.Name, att.Type, sizeBytes, idx+1); err != nil {
-			return nil, fmt.Errorf("gagal menyimpan file materi baru: %w", err)
-		}
+	if err := insertMaterialFiles(ctx, tx, materialID, req.Attachments); err != nil {
+		return nil, err
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -418,6 +419,12 @@ func (r *repository) DeleteMaterial(ctx context.Context, materialID string) erro
 		return fmt.Errorf("gagal hapus relasi materi kelas: %w", err)
 	}
 
+	// Soft delete associated material files
+	queryMF := `UPDATE material_files SET deleted_at = NOW() WHERE material_id = ? AND deleted_at IS NULL`
+	if _, err := tx.ExecContext(ctx, queryMF, materialID); err != nil {
+		return fmt.Errorf("gagal hapus file lampiran materi: %w", err)
+	}
+
 	return tx.Commit()
 }
 
@@ -430,7 +437,7 @@ func (r *repository) RenameTopic(ctx context.Context, classID, oldTopic, newTopi
 	`
 	res, err := r.db.ExecContext(ctx, query, newTopic, classID, oldTopic)
 	if err != nil {
-		return fmt.Errorf("gagal mengubah nama topik: %w", err)
+		return fmt.Errorf("gagal ubah nama topik: %w", err)
 	}
 	rows, err := res.RowsAffected()
 	if err != nil {
@@ -439,6 +446,7 @@ func (r *repository) RenameTopic(ctx context.Context, classID, oldTopic, newTopi
 	if rows == 0 {
 		return ErrTopicNotFound
 	}
+
 	return nil
 }
 
@@ -451,7 +459,7 @@ func (r *repository) DeleteTopic(ctx context.Context, classID, topic string) err
 	`
 	res, err := r.db.ExecContext(ctx, query, classID, topic)
 	if err != nil {
-		return fmt.Errorf("gagal mereset topik materi: %w", err)
+		return fmt.Errorf("gagal hapus topik: %w", err)
 	}
 	rows, err := res.RowsAffected()
 	if err != nil {
@@ -460,77 +468,96 @@ func (r *repository) DeleteTopic(ctx context.Context, classID, topic string) err
 	if rows == 0 {
 		return ErrTopicNotFound
 	}
+
 	return nil
 }
 
-func (r *repository) batchGetMaterialFiles(ctx context.Context, matIDs []string) (map[string][]MaterialFileDTO, error) {
-	result := make(map[string][]MaterialFileDTO)
-	if len(matIDs) == 0 {
-		return result, nil
+func insertMaterialFiles(ctx context.Context, tx *sql.Tx, materialID string, attachments []MaterialFileDTO) error {
+	queryFile := `
+		INSERT INTO material_files (id, material_id, file_url, file_name, file_type, file_size, sort_order, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, NOW())
+	`
+	for idx, att := range attachments {
+		fileID := uuid.New().String()
+		sizeBytes, err := parseSizeBytes(att.Size)
+		if err != nil {
+			return fmt.Errorf("gagal parse ukuran file '%s': %w", att.Name, err)
+		}
+
+		if _, err := tx.ExecContext(ctx, queryFile, fileID, materialID, att.URL, att.Name, att.Type, sizeBytes, idx+1); err != nil {
+			return fmt.Errorf("gagal menyimpan file lampiran ke database: %w", err)
+		}
+	}
+	return nil
+}
+
+func (r *repository) batchGetAttachments(ctx context.Context, materialIDs []string) (map[string][]MaterialFileDTO, error) {
+	attachmentsMap := make(map[string][]MaterialFileDTO)
+	if len(materialIDs) == 0 {
+		return attachmentsMap, nil
 	}
 
-	inClause, args := buildInClause(matIDs)
+	inClause, args := buildInClause(materialIDs)
 	query := fmt.Sprintf(`
-		SELECT id, material_id, file_name, file_type, file_url, file_size 
-		FROM material_files 
-		WHERE material_id IN (%s)
+		SELECT id, material_id, file_url, file_name, file_type, file_size, sort_order
+		FROM material_files
+		WHERE material_id IN (%s) AND deleted_at IS NULL
 		ORDER BY sort_order ASC
 	`, inClause)
 
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, fmt.Errorf("gagal query batch material files: %w", err)
+		return nil, fmt.Errorf("gagal query batch attachments: %w", err)
 	}
 	defer rows.Close()
 
 	for rows.Next() {
-		var mf MaterialFileDTO
+		var att MaterialFileDTO
 		var matID string
-		var urlStr sql.NullString
-		var sizeInt sql.NullInt64
+		var sizeBytes int64
 
-		if err := rows.Scan(&mf.ID, &matID, &mf.Name, &mf.Type, &urlStr, &sizeInt); err != nil {
-			return nil, fmt.Errorf("gagal scan material file: %w", err)
+		if err := rows.Scan(&att.ID, &matID, &att.URL, &att.Name, &att.Type, &sizeBytes, &att.Size); err != nil {
+			return nil, fmt.Errorf("gagal scan attachment: %w", err)
 		}
 
-		if urlStr.Valid {
-			mf.URL = urlStr.String
-		}
-		if sizeInt.Valid && sizeInt.Int64 > 0 {
-			mf.Size = formatBytes(sizeInt.Int64)
-		}
-
-		result[matID] = append(result[matID], mf)
+		att.Size = formatSizeBytes(sizeBytes)
+		attachmentsMap[matID] = append(attachmentsMap[matID], att)
 	}
 
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("gagal iterasi material files: %w", err)
+		return nil, fmt.Errorf("gagal iterasi attachments: %w", err)
 	}
 
-	return result, nil
+	return attachmentsMap, nil
 }
 
-func parseSizeBytes(sizeStr string) int64 {
+func parseSizeBytes(sizeStr string) (int64, error) {
 	clean := strings.TrimSpace(sizeStr)
-	if clean == "" {
-		return 0
+	if clean == "" || clean == "0" {
+		return 0, nil
 	}
+
 	val, err := strconv.ParseInt(clean, 10, 64)
 	if err == nil {
-		return val
+		return val, nil
 	}
-	return 0
+
+	return 0, fmt.Errorf("%w: '%s'", ErrInvalidFileSize, sizeStr)
 }
 
-func formatBytes(b int64) string {
+func formatSizeBytes(bytes int64) string {
+	if bytes <= 0 {
+		return "0 B"
+	}
 	const unit = 1024
-	if b < unit {
-		return fmt.Sprintf("%d B", b)
+	if bytes < unit {
+		return fmt.Sprintf("%d B", bytes)
 	}
 	div, exp := int64(unit), 0
-	for n := b / unit; n >= unit; n /= unit {
+	for n := bytes / unit; n >= unit; n /= unit {
 		div *= unit
 		exp++
 	}
-	return fmt.Sprintf("%.1f %cB", float64(b)/float64(div), "KMGTPE"[exp])
+	units := []string{"KB", "MB", "GB", "TB"}
+	return fmt.Sprintf("%.1f %s", float64(bytes)/float64(div), units[exp])
 }
