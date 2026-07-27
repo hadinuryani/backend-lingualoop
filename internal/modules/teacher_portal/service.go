@@ -222,6 +222,9 @@ func (s *service) ChangePassword(ctx context.Context, userID string, req ChangeP
 	if len(req.NewPassword) < 8 {
 		return ErrNewPasswordTooShort
 	}
+	if len(req.NewPassword) > security.MaxPasswordBytes {
+		return ErrNewPasswordTooLong
+	}
 	if req.NewPassword != req.ConfirmPassword {
 		return ErrPasswordMismatch
 	}
