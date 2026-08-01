@@ -11,5 +11,9 @@ func RegisterRoute(router *gin.RouterGroup, db *sql.DB) {
 	handler := NewHandler(service)
 
 	router.GET("/classes", handler.GetMyClasses)
+	router.GET("/archived-classes", handler.GetArchivedClasses)
 	router.GET("/schedules", handler.GetMySchedules)
+	router.GET("/profile", handler.GetProfile)
+	router.PUT("/profile", handler.UpdateProfile)
+	router.POST("/change-password", handler.ChangePassword)
 }

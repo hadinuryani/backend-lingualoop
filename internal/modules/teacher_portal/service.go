@@ -2,23 +2,39 @@ package teacher_portal
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"backend-lingualoop/pkg/dateutil"
+	"backend-lingualoop/pkg/security"
 )
 
 type Service interface {
 	GetMyClasses(ctx context.Context, userID string) ([]TeacherClassResponse, error)
+	GetArchivedClasses(ctx context.Context, userID string) ([]ArchivedClassDTO, error)
 	GetMySchedules(ctx context.Context, userID string) (*TeacherScheduleResponse, error)
+	GetProfile(ctx context.Context, userID string) (*TeacherProfileDTO, error)
+	UpdateProfile(ctx context.Context, userID string, req UpdateTeacherProfileRequest) (*TeacherProfileDTO, error)
+	ChangePassword(ctx context.Context, userID string, req ChangePasswordRequest) error
 }
 
 type service struct {
 	repo Repository
+	loc  *time.Location
 }
 
 func NewService(repo Repository) Service {
-	return &service{repo: repo}
+	loc, err := time.LoadLocation("Asia/Jakarta")
+	if err != nil {
+		loc = time.FixedZone("WIB", 7*60*60)
+	}
+	return &service{
+		repo: repo,
+		loc:  loc,
+	}
 }
 
 func (s *service) GetMyClasses(ctx context.Context, userID string) ([]TeacherClassResponse, error) {
@@ -31,13 +47,26 @@ func (s *service) GetMyClasses(ctx context.Context, userID string) ([]TeacherCla
 	if err != nil {
 		return nil, err
 	}
-	
+
 	var responses []TeacherClassResponse
 	for _, cls := range classes {
 		responses = append(responses, s.mapTeacherClass(cls))
 	}
 
+	if responses == nil {
+		responses = []TeacherClassResponse{}
+	}
+
 	return responses, nil
+}
+
+func (s *service) GetArchivedClasses(ctx context.Context, userID string) ([]ArchivedClassDTO, error) {
+	teacherID, err := s.repo.GetTeacherIDByUserID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.repo.GetArchivedClassesByTeacherID(ctx, teacherID)
 }
 
 func (s *service) GetMySchedules(ctx context.Context, userID string) (*TeacherScheduleResponse, error) {
@@ -56,31 +85,29 @@ func (s *service) GetMySchedules(ctx context.Context, userID string) (*TeacherSc
 		return nil, err
 	}
 
-	now := time.Now()
+	now := time.Now().In(s.loc)
 	todayStr := dateutil.WeekdayID(now.Weekday())
 
-	var todaySchedules []ScheduleItem
-	if todaySchedules == nil {
-		todaySchedules = []ScheduleItem{}
-	}
-
+	todaySchedules := []ScheduleItem{}
 	weekly := make(map[string]*DailySchedule)
-	
-	// Initialize 7 days
+
 	days := []string{"Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"}
 	for _, day := range days {
 		weekly[day] = &DailySchedule{Classes: []ScheduleItem{}}
 	}
 
 	for _, tsch := range schedules {
-		item := s.mapSchedule(tsch, cfg, now, todayStr)
-		
+		item, err := s.mapSchedule(tsch, cfg, now, todayStr)
+		if err != nil {
+			return nil, err
+		}
+
 		if item.Day == todayStr {
 			todaySchedules = append(todaySchedules, item)
 		}
-		
-		if daily, ok := weekly[item.Day]; ok {
-			daily.Classes = append(daily.Classes, item)
+
+		if ds, ok := weekly[item.Day]; ok {
+			ds.Classes = append(ds.Classes, item)
 		}
 	}
 
@@ -102,49 +129,123 @@ func (s *service) mapTeacherClass(cls TeacherClass) TeacherClassResponse {
 	}
 }
 
-func (s *service) mapSchedule(tsch TeacherSchedule, cfg *ScheduleConfig, now time.Time, todayStr string) ScheduleItem {
-	startPeriod, endPeriod := s.buildScheduleTime(cfg, tsch.Period)
-	
-	item := ScheduleItem{
+func (s *service) mapSchedule(tsch TeacherSchedule, cfg *ScheduleConfig, now time.Time, todayStr string) (ScheduleItem, error) {
+	startPeriod, endPeriod, err := s.buildScheduleTime(cfg, tsch.Period, now)
+	if err != nil {
+		return ScheduleItem{}, err
+	}
+
+	status := s.calculateStatus(tsch.Day, todayStr, now, startPeriod, endPeriod)
+
+	return ScheduleItem{
 		ID:        tsch.ID,
 		Day:       tsch.Day,
 		Period:    tsch.Period,
+		Time:      fmtPeriodTime(startPeriod, endPeriod),
 		ClassName: tsch.ClassName,
 		Room:      tsch.Room,
 		Subject:   tsch.Subject,
 		Major:     tsch.Major,
-		Time:      fmt.Sprintf("%02d:%02d - %02d:%02d", startPeriod.Hour(), startPeriod.Minute(), endPeriod.Hour(), endPeriod.Minute()),
-	}
-
-	item.Status = s.calculateStatus(item.Day, todayStr, now, startPeriod, endPeriod)
-	return item
+		Status:    status,
+	}, nil
 }
 
-func (s *service) buildScheduleTime(cfg *ScheduleConfig, period int) (time.Time, time.Time) {
-	// Format of cfg.StartTime is "HH:MM" e.g. "07:00"
-	var hour, min int
-	fmt.Sscanf(cfg.StartTime, "%d:%d", &hour, &min)
-	
-	startTime := time.Date(2000, 1, 1, hour, min, 0, 0, time.UTC)
-	startPeriod := startTime.Add(time.Duration((period-1)*cfg.PeriodDuration) * time.Minute)
+func fmtPeriodTime(start, end time.Time) string {
+	if start.IsZero() || end.IsZero() {
+		return ""
+	}
+	return fmt.Sprintf("%s - %s", start.Format("15:04"), end.Format("15:04"))
+}
+
+func (s *service) buildScheduleTime(cfg *ScheduleConfig, period int, now time.Time) (time.Time, time.Time, error) {
+	if cfg == nil {
+		return time.Time{}, time.Time{}, errors.New("konfigurasi jadwal tidak tersedia")
+	}
+	if period <= 0 {
+		return time.Time{}, time.Time{}, errors.New("periode jadwal tidak valid")
+	}
+	if cfg.PeriodDuration <= 0 {
+		return time.Time{}, time.Time{}, errors.New("durasi periode jadwal tidak valid")
+	}
+	if cfg.PeriodsPerDay > 0 && period > cfg.PeriodsPerDay {
+		return time.Time{}, time.Time{}, errors.New("periode melebihi batas maksimum jam pelajaran per hari")
+	}
+
+	startTime, err := time.ParseInLocation("15:04", cfg.StartTime, s.loc)
+	if err != nil {
+		return time.Time{}, time.Time{}, fmt.Errorf("format start_time (%s) tidak valid: %w", cfg.StartTime, err)
+	}
+
+	startBase := time.Date(now.Year(), now.Month(), now.Day(), startTime.Hour(), startTime.Minute(), 0, 0, s.loc)
+
+	startPeriod := startBase.Add(time.Duration(period-1) * time.Duration(cfg.PeriodDuration) * time.Minute)
 	endPeriod := startPeriod.Add(time.Duration(cfg.PeriodDuration) * time.Minute)
-	return startPeriod, endPeriod
+
+	return startPeriod, endPeriod, nil
 }
 
 func (s *service) calculateStatus(scheduleDay, todayStr string, now time.Time, startPeriod, endPeriod time.Time) string {
 	if scheduleDay != todayStr {
 		return StatusUpcoming
 	}
-
-	nowTotalMins := now.Hour()*60 + now.Minute()
-	startTotalMins := startPeriod.Hour()*60 + startPeriod.Minute()
-	endTotalMins := endPeriod.Hour()*60 + endPeriod.Minute()
-
-	if nowTotalMins > endTotalMins {
+	switch {
+	case now.Before(startPeriod):
+		return StatusUpcoming
+	case !now.Before(endPeriod):
 		return StatusFinished
-	}
-	if nowTotalMins >= startTotalMins && nowTotalMins <= endTotalMins {
+	default:
 		return StatusRunning
 	}
-	return StatusUpcoming
+}
+
+func (s *service) GetProfile(ctx context.Context, userID string) (*TeacherProfileDTO, error) {
+	return s.repo.GetProfileByUserID(ctx, userID)
+}
+
+func (s *service) UpdateProfile(ctx context.Context, userID string, req UpdateTeacherProfileRequest) (*TeacherProfileDTO, error) {
+	name := strings.TrimSpace(req.FullName)
+	if name == "" {
+		return nil, ErrFullNameRequired
+	}
+	if utf8.RuneCountInString(name) < 3 {
+		return nil, ErrFullNameTooShort
+	}
+	req.FullName = name
+
+	return s.repo.UpdateProfileByUserID(ctx, userID, req)
+}
+
+func (s *service) ChangePassword(ctx context.Context, userID string, req ChangePasswordRequest) error {
+	if strings.TrimSpace(req.CurrentPassword) == "" {
+		return ErrCurrentPasswordReq
+	}
+	if len(req.NewPassword) < 8 {
+		return ErrNewPasswordTooShort
+	}
+	if len(req.NewPassword) > security.MaxPasswordBytes {
+		return ErrNewPasswordTooLong
+	}
+	if req.NewPassword != req.ConfirmPassword {
+		return ErrPasswordMismatch
+	}
+
+	dbPasswordHash, err := s.repo.GetPasswordHashByUserID(ctx, userID)
+	if err != nil {
+		return err
+	}
+
+	if !security.CheckPassword(req.CurrentPassword, dbPasswordHash) {
+		return ErrInvalidCurrentPassword
+	}
+
+	if security.CheckPassword(req.NewPassword, dbPasswordHash) {
+		return ErrNewPasswordSameAsOld
+	}
+
+	newHash, err := security.HashPassword(req.NewPassword)
+	if err != nil {
+		return fmt.Errorf("gagal memproses kata sandi baru: %w", err)
+	}
+
+	return s.repo.ChangePassword(ctx, userID, newHash)
 }

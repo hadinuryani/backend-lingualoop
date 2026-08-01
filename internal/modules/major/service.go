@@ -51,8 +51,11 @@ func (s *service) GetAll(ctx context.Context) ([]*MajorResponse, error) {
 }
 
 func (s *service) Create(ctx context.Context, req MajorRequest) (*MajorResponse, error) {
+	req.Code = strings.ToUpper(strings.TrimSpace(req.Code))
+	req.Name = strings.TrimSpace(req.Name)
+
 	// Validasi kode unik
-	existingCode, err := s.repo.FindByCode(ctx, strings.ToUpper(req.Code))
+	existingCode, err := s.repo.FindByCode(ctx, req.Code)
 	if err != nil && !errors.Is(err, ErrMajorNotFound) {
 		slog.Error("Failed to query major by code", "error", err, "code", req.Code)
 		return nil, ErrSystemFail
@@ -79,7 +82,7 @@ func (s *service) Create(ctx context.Context, req MajorRequest) (*MajorResponse,
 	now := time.Now()
 	newMajor := &Major{
 		ID:          uuid.New().String(),
-		Code:        strings.ToUpper(req.Code),
+		Code:        req.Code,
 		Name:        req.Name,
 		Description: req.Description,
 		LogoFileID:  logoFileID,
@@ -97,6 +100,9 @@ func (s *service) Create(ctx context.Context, req MajorRequest) (*MajorResponse,
 }
 
 func (s *service) Update(ctx context.Context, id string, req MajorRequest) (*MajorResponse, error) {
+	req.Code = strings.ToUpper(strings.TrimSpace(req.Code))
+	req.Name = strings.TrimSpace(req.Name)
+
 	// Cek apakah data ada
 	existingMajor, err := s.repo.FindByID(ctx, id)
 	if err != nil {
@@ -108,8 +114,8 @@ func (s *service) Update(ctx context.Context, id string, req MajorRequest) (*Maj
 	}
 
 	// Validasi kode unik jika diubah
-	if strings.ToUpper(req.Code) != existingMajor.Code {
-		checkCode, err := s.repo.FindByCode(ctx, strings.ToUpper(req.Code))
+	if req.Code != existingMajor.Code {
+		checkCode, err := s.repo.FindByCode(ctx, req.Code)
 		if err != nil && !errors.Is(err, ErrMajorNotFound) {
 			slog.Error("Failed to check code unique on update", "error", err, "code", req.Code)
 			return nil, ErrSystemFail

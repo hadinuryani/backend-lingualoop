@@ -7,10 +7,15 @@ import (
 	_ "backend-lingualoop/docs"
 	"backend-lingualoop/internal/middleware"
 	"backend-lingualoop/internal/modules/academic_year"
+	"backend-lingualoop/internal/modules/announcement"
+	"backend-lingualoop/internal/modules/assignment"
 	"backend-lingualoop/internal/modules/auth"
 	"backend-lingualoop/internal/modules/class"
 	"backend-lingualoop/internal/modules/dashboard"
 	"backend-lingualoop/internal/modules/major"
+	"backend-lingualoop/internal/modules/material"
+	"backend-lingualoop/internal/modules/gradebook"
+	"backend-lingualoop/internal/modules/question_bank"
 	"backend-lingualoop/internal/modules/student"
 	"backend-lingualoop/internal/modules/subject"
 	"backend-lingualoop/internal/modules/teacher"
@@ -81,6 +86,14 @@ func SetupApp(db *sql.DB, isProduction bool) *gin.Engine {
 
 		teacher_portal.RegisterRoute(teacherProtected, db)
 
+		// Register Authenticated Routes (Shared for Teacher, Student & Admin)
+		authenticated := v1.Group("")
+		authenticated.Use(middleware.RequireAuth(jwtManager, db))
+		announcement.RegisterRoute(authenticated, db)
+		material.RegisterRoute(authenticated, db)
+		assignment.RegisterRoute(authenticated, db)
+		gradebook.RegisterRoute(authenticated, db)
+		question_bank.RegisterRoute(authenticated, db)
 	}
 
 	// 5. Mount Swagger UI (Hanya jika bukan production)
