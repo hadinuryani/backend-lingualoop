@@ -5,18 +5,34 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func RegisterRoute(router *gin.RouterGroup, db *sql.DB) {
+func RegisterRoute(adminRouter *gin.RouterGroup, authRouter *gin.RouterGroup, db *sql.DB) {
 	repo := NewRepository(db)
 	service := NewService(repo)
 	handler := NewHandler(service)
 
-	classes := router.Group("/classes")
+	adminClasses := adminRouter.Group("/classes")
 	{
-		classes.GET("", handler.GetAll)
-		classes.GET("/:id", handler.GetByID)
-		classes.POST("", handler.Create)
-		classes.POST("/batch", handler.CreateBatch)
-		classes.PUT("/:id", handler.Update)
-		classes.DELETE("/:id", handler.Delete)
+		adminClasses.GET("/student-counts", handler.GetStudentCounts)
+		adminClasses.GET("", handler.GetAll)
+		adminClasses.GET("/:id", handler.GetByID)
+		adminClasses.POST("", handler.Create)
+		adminClasses.POST("/batch", handler.CreateBatch)
+		adminClasses.PUT("/:id", handler.Update)
+		adminClasses.DELETE("/:id", handler.Delete)
+
+		// Teacher Subject Class (TSC) endpoints
+		adminClasses.GET("/:id/teacher-subjects", handler.GetTeacherSubjectsInClass)
+		adminClasses.POST("/:id/teacher-subjects", handler.AssignTeacherSubject)
+		adminClasses.DELETE("/:id/teacher-subjects/:tscId", handler.RemoveTeacherSubject)
+
+		// Student Class mutation endpoints
+		adminClasses.POST("/:id/students", handler.AddStudentToClass)
+		adminClasses.DELETE("/:id/students/:studentId", handler.RemoveStudentFromClass)
+	}
+
+	// Shared Authenticated endpoints (Teachers & Admins)
+	authClasses := authRouter.Group("/classes")
+	{
+		authClasses.GET("/:id/students", handler.GetStudentsInClass)
 	}
 }

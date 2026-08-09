@@ -62,6 +62,10 @@ func SetupApp(db *sql.DB, isProduction bool) *gin.Engine {
 		// Register Public Route
 		auth.RegisterRoute(v1, db, jwtManager)
 
+		// Register Authenticated Routes (Shared for Teacher, Student & Admin)
+		authenticated := v1.Group("")
+		authenticated.Use(middleware.RequireAuth(jwtManager, db))
+
 		// Register Protected Admin Routes
 		adminProtected := v1.Group("")
 		adminProtected.Use(middleware.RequireAuth(jwtManager, db))
@@ -71,12 +75,11 @@ func SetupApp(db *sql.DB, isProduction bool) *gin.Engine {
 		major.RegisterRoute(adminProtected, db, store)
 		teacher.RegisterRoute(adminProtected, db)
 		student.RegisterRoute(adminProtected, db)
-		class.RegisterRoute(adminProtected, db)
+		class.RegisterRoute(adminProtected, authenticated, db)
 		subject.RegisterRoute(adminProtected, db)
 		schedule.RegisterRoute(adminProtected, db)
 		academic_year.RegisterRoute(adminProtected, db)
 		dashboard.RegisterRoute(adminProtected, db)
-		region.RegisterRoute(adminProtected, db)
 		settings.RegisterRoute(adminProtected, db, store)
 
 		// Register Protected Teacher Routes
@@ -84,11 +87,11 @@ func SetupApp(db *sql.DB, isProduction bool) *gin.Engine {
 		teacherProtected.Use(middleware.RequireAuth(jwtManager, db))
 		teacherProtected.Use(middleware.RequireRole("teacher"))
 
-		teacher_portal.RegisterRoute(teacherProtected, db)
+		teacher_portal.RegisterRoute(teacherProtected, db, store)
 
-		// Register Authenticated Routes (Shared for Teacher, Student & Admin)
-		authenticated := v1.Group("")
-		authenticated.Use(middleware.RequireAuth(jwtManager, db))
+		// Shared Authenticated Routes
+		region.RegisterRoute(authenticated, db)
+		file.RegisterAuthenticatedRoute(authenticated, db, store)
 		announcement.RegisterRoute(authenticated, db)
 		material.RegisterRoute(authenticated, db)
 		assignment.RegisterRoute(authenticated, db)

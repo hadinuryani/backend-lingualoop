@@ -10,6 +10,7 @@ import (
 
 	"backend-lingualoop/pkg/dateutil"
 	"backend-lingualoop/pkg/security"
+	"backend-lingualoop/pkg/storage"
 )
 
 type Service interface {
@@ -22,18 +23,20 @@ type Service interface {
 }
 
 type service struct {
-	repo Repository
-	loc  *time.Location
+	repo    Repository
+	storage storage.Storage
+	loc     *time.Location
 }
 
-func NewService(repo Repository) Service {
+func NewService(repo Repository, store storage.Storage) Service {
 	loc, err := time.LoadLocation("Asia/Jakarta")
 	if err != nil {
 		loc = time.FixedZone("WIB", 7*60*60)
 	}
 	return &service{
-		repo: repo,
-		loc:  loc,
+		repo:    repo,
+		storage: store,
+		loc:     loc,
 	}
 }
 
@@ -48,9 +51,11 @@ func (s *service) GetMyClasses(ctx context.Context, userID string) ([]TeacherCla
 		return nil, err
 	}
 
+	cfg, _ := s.repo.GetScheduleConfig(ctx)
+
 	var responses []TeacherClassResponse
 	for _, cls := range classes {
-		responses = append(responses, s.mapTeacherClass(cls))
+		responses = append(responses, s.mapTeacherClass(cls, cfg))
 	}
 
 	if responses == nil {
@@ -117,15 +122,50 @@ func (s *service) GetMySchedules(ctx context.Context, userID string) (*TeacherSc
 	}, nil
 }
 
-func (s *service) mapTeacherClass(cls TeacherClass) TeacherClassResponse {
+func (s *service) mapTeacherClass(cls TeacherClass, cfg *ScheduleConfig) TeacherClassResponse {
+	var logoURL string
+	if cls.LogoPath != "" && s.storage != nil {
+		logoURL = s.storage.GetURL(cls.LogoPath)
+	}
+
+	var startTimeStr string
+	if cls.SchedulePeriod > 0 {
+		if cfg != nil {
+			start, _, err := s.buildScheduleTime(cfg, cls.SchedulePeriod, time.Now())
+			if err == nil {
+				startTimeStr = start.Format("15:04")
+			}
+		}
+		if startTimeStr == "" {
+			totalMin := (cls.SchedulePeriod - 1) * 45
+			h := 7 + totalMin/60
+			m := totalMin % 60
+			startTimeStr = fmt.Sprintf("%02d:%02d", h, m)
+		}
+	}
+
+	var nextClassStr string
+	if cls.ScheduleDay != "" && startTimeStr != "" {
+		nextClassStr = fmt.Sprintf("%s, %s", cls.ScheduleDay, startTimeStr)
+	}
+
 	return TeacherClassResponse{
-		ID:       cls.ID,
-		Name:     cls.Name,
-		Major:    cls.Major,
-		Enrolled: cls.Enrolled,
-		Capacity: cls.Capacity,
-		Subject:  cls.Subject,
-		Room:     cls.Room,
+		ID:                 cls.ID,
+		Name:               cls.Name,
+		Major:              cls.Major,
+		Enrolled:           cls.Enrolled,
+		TotalStudents:      cls.Enrolled,
+		TotalStudentsCamel: cls.Enrolled,
+		TotalSiswa:         cls.Enrolled,
+		Capacity:           cls.Capacity,
+		Subject:            cls.Subject,
+		Room:               cls.Room,
+		LogoFileID:         cls.LogoFileID,
+		Logo:               logoURL,
+		LogoURL:            logoURL,
+		ScheduleDay:        cls.ScheduleDay,
+		ScheduleTime:       startTimeStr,
+		NextClass:          nextClassStr,
 	}
 }
 
@@ -142,6 +182,7 @@ func (s *service) mapSchedule(tsch TeacherSchedule, cfg *ScheduleConfig, now tim
 		Day:       tsch.Day,
 		Period:    tsch.Period,
 		Time:      fmtPeriodTime(startPeriod, endPeriod),
+		ClassID:   tsch.ClassID,
 		ClassName: tsch.ClassName,
 		Room:      tsch.Room,
 		Subject:   tsch.Subject,

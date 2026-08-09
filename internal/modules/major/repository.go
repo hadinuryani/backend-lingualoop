@@ -92,14 +92,26 @@ func (r *repository) FindByID(ctx context.Context, id string) (*Major, error) {
 
 func (r *repository) FindByCode(ctx context.Context, code string) (*Major, error) {
 	query := selectMajor + ` WHERE m.code = ? AND m.deleted_at IS NULL LIMIT 1`
-	row := r.db.QueryRowContext(ctx, query, code)
-	return scanMajor(row)
+	m, err := scanMajor(r.db.QueryRowContext(ctx, query, code))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrMajorNotFound
+		}
+		return nil, err
+	}
+	return m, nil
 }
 
 func (r *repository) FindByName(ctx context.Context, name string) (*Major, error) {
 	query := selectMajor + ` WHERE m.name = ? AND m.deleted_at IS NULL LIMIT 1`
-	row := r.db.QueryRowContext(ctx, query, name)
-	return scanMajor(row)
+	m, err := scanMajor(r.db.QueryRowContext(ctx, query, name))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrMajorNotFound
+		}
+		return nil, err
+	}
+	return m, nil
 }
 
 func (r *repository) Create(ctx context.Context, major *Major) error {

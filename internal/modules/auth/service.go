@@ -53,6 +53,7 @@ func (s *service) Login(ctx context.Context, req LoginRequest) (*LoginResponse, 
 		FullName:  user.FullName,
 		Role:      user.Role,
 		AvatarURL: user.AvatarURL,
+		Photo:     user.AvatarURL,
 		IsActive:  user.IsActive,
 	}
 

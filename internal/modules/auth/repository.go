@@ -22,15 +22,17 @@ func NewRepository(db *sql.DB) Repository {
 
 const selectUser = `
 SELECT 
-	id, 
-	email, 
-	username, 
-	password_hash, 
-	full_name, 
-	role, 
-	avatar_url, 
-	is_active
-FROM users
+	u.id, 
+	u.email, 
+	u.username, 
+	u.password_hash, 
+	COALESCE(t.full_name, st.full_name, u.full_name) AS full_name, 
+	u.role, 
+	COALESCE(t.photo, st.photo, u.avatar_url) AS avatar_url, 
+	u.is_active
+FROM users u
+LEFT JOIN teachers t ON t.user_id = u.id AND t.deleted_at IS NULL
+LEFT JOIN students st ON st.user_id = u.id AND st.deleted_at IS NULL
 `
 
 type scanner interface {
@@ -64,7 +66,7 @@ func scanUser(scanner scanner) (*User, error) {
 
 // FindByIdentifier mencari user berdasarkan username atau alamat email
 func (r *repository) FindByIdentifier(ctx context.Context, identifier string) (*User, error) {
-	query := selectUser + `WHERE (email = ? OR username = ?) AND deleted_at IS NULL LIMIT 1`
+	query := selectUser + ` WHERE (u.email = ? OR u.username = ?) AND u.deleted_at IS NULL LIMIT 1`
 
 	user, err := scanUser(r.db.QueryRowContext(ctx, query, identifier, identifier))
 	if err != nil {

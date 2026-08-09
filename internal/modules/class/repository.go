@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 )
 
 type Repository interface {
@@ -19,6 +20,18 @@ type Repository interface {
 	CreateBatchTx(ctx context.Context, tx *sql.Tx, classes []*Class) error
 	Update(ctx context.Context, class *Class) error
 	Delete(ctx context.Context, id string) error
+
+	// Teacher Subject Class (TSC) CRUD
+	FindTSCByClassID(ctx context.Context, classID string) ([]TeacherSubjectClassResponse, error)
+	CreateTSC(ctx context.Context, id, teacherID, subjectID, classID, academicYearID, classroom, status string) (*TeacherSubjectClassResponse, error)
+	DeleteTSC(ctx context.Context, id string) error
+	CheckTSCDuplicate(ctx context.Context, subjectID, classID, academicYearID string) (bool, error)
+
+	// Student Class CRUD
+	FindStudentsByClassID(ctx context.Context, classID string) ([]StudentClassResponse, error)
+	AddStudentToClass(ctx context.Context, id, studentID, classID, academicYearID string) (*StudentClassResponse, error)
+	RemoveStudentFromClass(ctx context.Context, classID, studentID string) error
+	GetStudentCounts(ctx context.Context) (map[string]int, error)
 }
 
 type repository struct {
@@ -317,3 +330,283 @@ func (r *repository) CreateBatchTx(ctx context.Context, tx *sql.Tx, classes []*C
 
 	return nil
 }
+
+// ==========================================
+// Teacher Subject Class (TSC) CRUD
+// ==========================================
+
+func (r *repository) FindTSCByClassID(ctx context.Context, classID string) ([]TeacherSubjectClassResponse, error) {
+	query := `
+		SELECT id, teacher_id, subject_id, class_id, academic_year_id, 
+		       COALESCE(classroom, ''), COALESCE(status, 'Aktif'),
+		       DATE_FORMAT(created_at, '%Y-%m-%dT%H:%i:%s') as created_at
+		FROM teacher_subject_classes
+		WHERE class_id = ? AND deleted_at IS NULL
+		ORDER BY created_at ASC
+	`
+	rows, err := r.db.QueryContext(ctx, query, classID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var results []TeacherSubjectClassResponse
+	for rows.Next() {
+		var tsc TeacherSubjectClassResponse
+		if err := rows.Scan(&tsc.ID, &tsc.TeacherID, &tsc.SubjectID, &tsc.ClassID,
+			&tsc.AcademicYearID, &tsc.Classroom, &tsc.Status, &tsc.CreatedAt); err != nil {
+			return nil, err
+		}
+		results = append(results, tsc)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if results == nil {
+		results = []TeacherSubjectClassResponse{}
+	}
+	return results, nil
+}
+
+func (r *repository) CheckTSCDuplicate(ctx context.Context, subjectID, classID, academicYearID string) (bool, error) {
+	var exists int
+	err := r.db.QueryRowContext(ctx,
+		`SELECT 1 FROM teacher_subject_classes WHERE subject_id = ? AND class_id = ? AND academic_year_id = ? AND deleted_at IS NULL LIMIT 1`,
+		subjectID, classID, academicYearID,
+	).Scan(&exists)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+func (r *repository) CreateTSC(ctx context.Context, id, teacherID, subjectID, classID, academicYearID, classroom, status string) (*TeacherSubjectClassResponse, error) {
+	// Cek apakah sudah ada record untuk kombinasi (subject_id, class_id, academic_year_id)
+	var existingID sql.NullString
+	var isDeleted bool
+	checkQuery := `
+		SELECT id, (deleted_at IS NOT NULL) as is_deleted 
+		FROM teacher_subject_classes 
+		WHERE subject_id = ? AND class_id = ? AND academic_year_id = ? 
+		LIMIT 1
+	`
+	err := r.db.QueryRowContext(ctx, checkQuery, subjectID, classID, academicYearID).Scan(&existingID, &isDeleted)
+	if err == nil && existingID.Valid {
+		if !isDeleted {
+			return nil, ErrTSCDuplicate
+		}
+		// Restore soft-deleted record
+		updateQuery := `
+			UPDATE teacher_subject_classes 
+			SET teacher_id = ?, classroom = ?, status = ?, deleted_at = NULL, created_at = NOW()
+			WHERE id = ?
+		`
+		_, err = r.db.ExecContext(ctx, updateQuery, teacherID, classroom, status, existingID.String)
+		if err != nil {
+			return nil, fmt.Errorf("gagal mengaktifkan kembali penugasan: %w", err)
+		}
+		id = existingID.String
+	} else {
+		// Insert new record
+		query := `
+			INSERT INTO teacher_subject_classes (id, teacher_id, subject_id, class_id, academic_year_id, classroom, status, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, NOW())
+		`
+		_, err = r.db.ExecContext(ctx, query, id, teacherID, subjectID, classID, academicYearID, classroom, status)
+		if err != nil {
+			return nil, fmt.Errorf("gagal membuat penugasan guru-mapel: %w", err)
+		}
+	}
+
+	// Read back the created/restored record
+	var tsc TeacherSubjectClassResponse
+	readQuery := `
+		SELECT id, teacher_id, subject_id, class_id, academic_year_id, 
+		       COALESCE(classroom, ''), COALESCE(status, 'Aktif'),
+		       DATE_FORMAT(created_at, '%Y-%m-%dT%H:%i:%s') as created_at
+		FROM teacher_subject_classes
+		WHERE id = ? LIMIT 1
+	`
+	err = r.db.QueryRowContext(ctx, readQuery, id).Scan(
+		&tsc.ID, &tsc.TeacherID, &tsc.SubjectID, &tsc.ClassID,
+		&tsc.AcademicYearID, &tsc.Classroom, &tsc.Status, &tsc.CreatedAt,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("gagal membaca data penugasan: %w", err)
+	}
+	return &tsc, nil
+}
+
+func (r *repository) DeleteTSC(ctx context.Context, id string) error {
+	result, err := r.db.ExecContext(ctx,
+		`UPDATE teacher_subject_classes SET deleted_at = NOW() WHERE id = ? AND deleted_at IS NULL`, id)
+	if err != nil {
+		return err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return ErrTSCNotFound
+	}
+	return nil
+}
+
+// ==========================================
+// Student Class CRUD Implementation
+// ==========================================
+
+func (r *repository) FindStudentsByClassID(ctx context.Context, classID string) ([]StudentClassResponse, error) {
+	query := `
+		SELECT sc.id, sc.student_id, sc.class_id, sc.academic_year_id, sc.is_active,
+		       DATE_FORMAT(sc.created_at, '%Y-%m-%dT%H:%i:%s') as created_at,
+		       COALESCE(s.full_name, u.full_name, '') as student_name,
+		       COALESCE(s.nis, '') as nis,
+		       COALESCE(s.gender, '') as gender,
+		       COALESCE(s.photo, '') as photo
+		FROM student_classes sc
+		JOIN students s ON s.id = sc.student_id
+		JOIN users u ON u.id = s.user_id
+		WHERE sc.class_id = ? AND sc.is_active = 1 AND sc.deleted_at IS NULL AND s.deleted_at IS NULL
+		ORDER BY s.full_name ASC, u.full_name ASC
+	`
+	rows, err := r.db.QueryContext(ctx, query, classID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var results []StudentClassResponse
+	for rows.Next() {
+		var sc StudentClassResponse
+		var stName, nis, gender, photo sql.NullString
+		if err := rows.Scan(
+			&sc.ID, &sc.StudentID, &sc.ClassID, &sc.AcademicYearID, &sc.IsActive, &sc.CreatedAt,
+			&stName, &nis, &gender, &photo,
+		); err != nil {
+			return nil, err
+		}
+		if stName.Valid {
+			sc.StudentName = stName.String
+		}
+		if nis.Valid {
+			sc.NIS = nis.String
+		}
+		if gender.Valid {
+			sc.Gender = gender.String
+		}
+		if photo.Valid {
+			sc.Photo = photo.String
+		}
+		results = append(results, sc)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if results == nil {
+		results = []StudentClassResponse{}
+	}
+	return results, nil
+}
+
+func (r *repository) AddStudentToClass(ctx context.Context, id, studentID, classID, academicYearID string) (*StudentClassResponse, error) {
+	var existingClassID string
+	var existingID string
+	var isDeleted bool
+	checkQuery := `
+		SELECT id, class_id, (deleted_at IS NOT NULL) as is_deleted
+		FROM student_classes
+		WHERE student_id = ? AND academic_year_id = ?
+		LIMIT 1
+	`
+	err := r.db.QueryRowContext(ctx, checkQuery, studentID, academicYearID).Scan(&existingID, &existingClassID, &isDeleted)
+	if err == nil && existingID != "" {
+		if !isDeleted {
+			return nil, ErrStudentAlreadyInClass
+		}
+		updateQuery := `
+			UPDATE student_classes 
+			SET class_id = ?, is_active = 1, deleted_at = NULL, created_at = NOW()
+			WHERE id = ?
+		`
+		_, err = r.db.ExecContext(ctx, updateQuery, classID, existingID)
+		if err != nil {
+			return nil, fmt.Errorf("gagal mengaktifkan kembali pendaftaran siswa: %w", err)
+		}
+		id = existingID
+	} else {
+		insertQuery := `
+			INSERT INTO student_classes (id, student_id, class_id, academic_year_id, is_active, created_at)
+			VALUES (?, ?, ?, ?, 1, NOW())
+		`
+		_, err = r.db.ExecContext(ctx, insertQuery, id, studentID, classID, academicYearID)
+		if err != nil {
+			return nil, fmt.Errorf("gagal menambahkan siswa ke kelas: %w", err)
+		}
+	}
+
+	var sc StudentClassResponse
+	readQuery := `
+		SELECT id, student_id, class_id, academic_year_id, is_active,
+		       DATE_FORMAT(created_at, '%Y-%m-%dT%H:%i:%s') as created_at
+		FROM student_classes
+		WHERE id = ? LIMIT 1
+	`
+	err = r.db.QueryRowContext(ctx, readQuery, id).Scan(&sc.ID, &sc.StudentID, &sc.ClassID, &sc.AcademicYearID, &sc.IsActive, &sc.CreatedAt)
+	if err != nil {
+		return nil, fmt.Errorf("gagal membaca data pendaftaran siswa: %w", err)
+	}
+	return &sc, nil
+}
+
+func (r *repository) RemoveStudentFromClass(ctx context.Context, classID, studentID string) error {
+	result, err := r.db.ExecContext(ctx,
+		`UPDATE student_classes SET is_active = 0, deleted_at = NOW() WHERE class_id = ? AND student_id = ? AND deleted_at IS NULL`, classID, studentID)
+	if err != nil {
+		return err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return ErrStudentClassNotFound
+	}
+	return nil
+}
+
+func (r *repository) GetStudentCounts(ctx context.Context) (map[string]int, error) {
+	query := `
+		SELECT class_id, COUNT(*) as total
+		FROM student_classes
+		WHERE is_active = 1 AND deleted_at IS NULL
+		GROUP BY class_id
+	`
+	rows, err := r.db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	counts := make(map[string]int)
+	for rows.Next() {
+		var classID string
+		var total int
+		if err := rows.Scan(&classID, &total); err != nil {
+			return nil, err
+		}
+		counts[classID] = total
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return counts, nil
+}
+

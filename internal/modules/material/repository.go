@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -17,11 +16,14 @@ type Repository interface {
 	CheckClassAccess(ctx context.Context, userID string, userRole UserRole, classID string) (bool, error)
 	GetMaterialsByClassID(ctx context.Context, classID string, pagination Pagination) ([]MaterialResponse, int, error)
 	GetMaterialByID(ctx context.Context, materialID string) (*MaterialResponse, error)
-	GetClassTopics(ctx context.Context, classID string) ([]string, error)
+	GetClassTopics(ctx context.Context, classID string) ([]TopicResponse, error)
 
 	CreateMaterial(ctx context.Context, classID, userID string, req CreateMaterialRequest) (*MaterialResponse, error)
 	UpdateMaterial(ctx context.Context, materialID string, req UpdateMaterialRequest) (*MaterialResponse, error)
 	DeleteMaterial(ctx context.Context, materialID string) error
+
+	CreateTopic(ctx context.Context, classID, name string) (*TopicResponse, error)
+	TopicExists(ctx context.Context, classID, name string) (bool, error)
 	RenameTopic(ctx context.Context, classID, oldTopic, newTopic string) error
 	DeleteTopic(ctx context.Context, classID, topic string) error
 }
@@ -87,7 +89,7 @@ func (r *repository) GetMaterialsByClassID(ctx context.Context, classID string, 
 		SELECT 
 			m.id, mc.class_id, COALESCE(m.subject_id, '') as subject_id, COALESCE(subj.name, 'Materi Umum') as subject_name,
 			m.title, COALESCE(m.topic, 'Tidak ada topik') as topic, COALESCE(m.description, '') as description,
-			t.user_id as teacher_user_id, u.full_name as teacher_name, u.role as teacher_role,
+			t.user_id as teacher_user_id, COALESCE(t.full_name, u.full_name) as teacher_name, u.role as teacher_role, COALESCE(t.photo, '') as teacher_photo,
 			m.created_at,
 			COUNT(*) OVER() AS total_count
 		FROM materials m
@@ -112,20 +114,20 @@ func (r *repository) GetMaterialsByClassID(ctx context.Context, classID string, 
 
 	for rows.Next() {
 		var mat MaterialResponse
-		var teacherUserID, teacherName, teacherRole string
+		var teacherUserID, teacherName, teacherRole, teacherPhoto string
 		var createdAt time.Time
 
 		err := rows.Scan(
 			&mat.ID, &mat.ClassID, &mat.SubjectID, &mat.SubjectName,
 			&mat.Title, &mat.Topic, &mat.Description,
-			&teacherUserID, &teacherName, &teacherRole,
+			&teacherUserID, &teacherName, &teacherRole, &teacherPhoto,
 			&createdAt, &total,
 		)
 		if err != nil {
 			return nil, 0, fmt.Errorf("gagal scan materi: %w", err)
 		}
 
-		mat.Author = newAuthorDTO(teacherUserID, teacherName, teacherRole)
+		mat.Author = newAuthorDTO(teacherUserID, teacherName, teacherRole, teacherPhoto)
 		mat.CreatedAt = createdAt
 		mat.Date = createdAt.Format("02 Jan 2006 15:04")
 		mat.Attachments = []MaterialFileDTO{}
@@ -172,7 +174,7 @@ func (r *repository) GetMaterialByID(ctx context.Context, materialID string) (*M
 		SELECT 
 			m.id, mc.class_id, COALESCE(m.subject_id, '') as subject_id, COALESCE(subj.name, 'Materi Umum') as subject_name,
 			m.title, COALESCE(m.topic, 'Tidak ada topik') as topic, COALESCE(m.description, '') as description,
-			t.user_id as teacher_user_id, u.full_name as teacher_name, u.role as teacher_role,
+			t.user_id as teacher_user_id, COALESCE(t.full_name, u.full_name) as teacher_name, u.role as teacher_role, COALESCE(t.photo, '') as teacher_photo,
 			m.created_at
 		FROM materials m
 		JOIN material_classes mc ON mc.material_id = m.id
@@ -184,13 +186,13 @@ func (r *repository) GetMaterialByID(ctx context.Context, materialID string) (*M
 	`
 
 	var mat MaterialResponse
-	var teacherUserID, teacherName, teacherRole string
+	var teacherUserID, teacherName, teacherRole, teacherPhoto string
 	var createdAt time.Time
 
 	err := r.db.QueryRowContext(ctx, query, materialID).Scan(
 		&mat.ID, &mat.ClassID, &mat.SubjectID, &mat.SubjectName,
 		&mat.Title, &mat.Topic, &mat.Description,
-		&teacherUserID, &teacherName, &teacherRole,
+		&teacherUserID, &teacherName, &teacherRole, &teacherPhoto,
 		&createdAt,
 	)
 	if err != nil {
@@ -200,7 +202,7 @@ func (r *repository) GetMaterialByID(ctx context.Context, materialID string) (*M
 		return nil, fmt.Errorf("gagal mengambil materi by ID: %w", err)
 	}
 
-	mat.Author = newAuthorDTO(teacherUserID, teacherName, teacherRole)
+	mat.Author = newAuthorDTO(teacherUserID, teacherName, teacherRole, teacherPhoto)
 	mat.CreatedAt = createdAt
 	mat.Date = createdAt.Format("02 Jan 2006 15:04")
 
@@ -217,12 +219,13 @@ func (r *repository) GetMaterialByID(ctx context.Context, materialID string) (*M
 	return &mat, nil
 }
 
-func (r *repository) GetClassTopics(ctx context.Context, classID string) ([]string, error) {
+// GetClassTopics retrieves topics from the dedicated topics table
+func (r *repository) GetClassTopics(ctx context.Context, classID string) ([]TopicResponse, error) {
 	query := `
-		SELECT DISTINCT COALESCE(NULLIF(TRIM(m.topic), ''), 'Tidak ada topik') as topic
-		FROM materials m
-		JOIN material_classes mc ON mc.material_id = m.id
-		WHERE mc.class_id = ? AND m.deleted_at IS NULL AND mc.deleted_at IS NULL
+		SELECT id, name, sort_order
+		FROM topics
+		WHERE class_id = ? AND deleted_at IS NULL
+		ORDER BY sort_order ASC, name ASC
 	`
 
 	rows, err := r.db.QueryContext(ctx, query, classID)
@@ -231,38 +234,63 @@ func (r *repository) GetClassTopics(ctx context.Context, classID string) ([]stri
 	}
 	defer rows.Close()
 
-	topicSet := make(map[string]bool)
+	var topics []TopicResponse
 	for rows.Next() {
-		var topic string
-		if err := rows.Scan(&topic); err != nil {
+		var t TopicResponse
+		if err := rows.Scan(&t.ID, &t.Name, &t.SortOrder); err != nil {
 			return nil, fmt.Errorf("gagal scan topik: %w", err)
 		}
-		topic = strings.TrimSpace(topic)
-		if topic == "" {
-			topic = "Tidak ada topik"
-		}
-		topicSet[topic] = true
+		topics = append(topics, t)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("gagal iterasi topik: %w", err)
 	}
 
-	var topics []string
-	for t := range topicSet {
-		topics = append(topics, t)
+	if topics == nil {
+		topics = []TopicResponse{}
 	}
 
-	sort.Slice(topics, func(i, j int) bool {
-		if topics[i] == "Tidak ada topik" {
-			return true
-		}
-		if topics[j] == "Tidak ada topik" {
-			return false
-		}
-		return topics[i] < topics[j]
-	})
-
 	return topics, nil
+}
+
+// CreateTopic inserts a new topic into the topics table
+func (r *repository) CreateTopic(ctx context.Context, classID, name string) (*TopicResponse, error) {
+	topicID := uuid.New().String()
+
+	// Get next sort order
+	var maxSort int
+	sortQuery := `SELECT COALESCE(MAX(sort_order), 0) FROM topics WHERE class_id = ? AND deleted_at IS NULL`
+	if err := r.db.QueryRowContext(ctx, sortQuery, classID).Scan(&maxSort); err != nil {
+		return nil, fmt.Errorf("gagal mengambil sort order: %w", err)
+	}
+
+	query := `
+		INSERT INTO topics (id, class_id, name, sort_order, created_at, updated_at)
+		VALUES (?, ?, ?, ?, NOW(), NOW())
+	`
+	if _, err := r.db.ExecContext(ctx, query, topicID, classID, name, maxSort+1); err != nil {
+		return nil, fmt.Errorf("gagal menyimpan topik: %w", err)
+	}
+
+	return &TopicResponse{
+		ID:        topicID,
+		Name:      name,
+		SortOrder: maxSort + 1,
+	}, nil
+}
+
+// TopicExists checks if a topic with the given name already exists for a class
+func (r *repository) TopicExists(ctx context.Context, classID, name string) (bool, error) {
+	query := `SELECT 1 FROM topics WHERE class_id = ? AND name = ? AND deleted_at IS NULL LIMIT 1`
+	var exists int
+	err := r.db.QueryRowContext(ctx, query, classID, name).Scan(&exists)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return false, fmt.Errorf("gagal cek topik duplikat: %w", err)
+	}
+	return true, nil
 }
 
 func (r *repository) CreateMaterial(ctx context.Context, classID, userID string, req CreateMaterialRequest) (*MaterialResponse, error) {
@@ -284,7 +312,12 @@ func (r *repository) CreateMaterial(ctx context.Context, classID, userID string,
 
 	// 2. Fetch active Academic Year ID and Semester
 	var academicYearID, semesterVal string
-	queryAy := `SELECT id, semester FROM academic_years WHERE status = 'Aktif' AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 1`
+	queryAy := `
+		SELECT id, CASE WHEN sem_genap_status != 'Belum Aktif' THEN 'GENAP' ELSE 'GANJIL' END AS semester
+		FROM academic_years 
+		WHERE status = 'Aktif' AND deleted_at IS NULL 
+		ORDER BY created_at DESC LIMIT 1
+	`
 	if err := tx.QueryRowContext(ctx, queryAy).Scan(&academicYearID, &semesterVal); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrAcademicYearNotFound
@@ -325,6 +358,11 @@ func (r *repository) CreateMaterial(ctx context.Context, classID, userID string,
 	topicVal := strings.TrimSpace(req.Topic)
 	if topicVal == "" {
 		topicVal = "Tidak ada topik"
+	} else {
+		// Auto-ensure topic exists in topics table for consistency
+		if exists, errExists := r.TopicExists(ctx, classID, topicVal); errExists == nil && !exists {
+			_, _ = r.CreateTopic(ctx, classID, topicVal)
+		}
 	}
 
 	if _, err := tx.ExecContext(ctx, queryMat, materialID, teacherID, subjectID, academicYearID, semesterVal, req.Title, topicVal, req.Description); err != nil {
@@ -378,8 +416,8 @@ func (r *repository) UpdateMaterial(ctx context.Context, materialID string, req 
 		return nil, ErrMaterialNotFound
 	}
 
-	// Soft delete old attachment files
-	if _, err := tx.ExecContext(ctx, `UPDATE material_files SET deleted_at = NOW() WHERE material_id = ? AND deleted_at IS NULL`, materialID); err != nil {
+	// Delete old attachment files (table has no deleted_at column)
+	if _, err := tx.ExecContext(ctx, `DELETE FROM material_files WHERE material_id = ?`, materialID); err != nil {
 		return nil, fmt.Errorf("gagal mereset lampiran lama: %w", err)
 	}
 
@@ -419,8 +457,8 @@ func (r *repository) DeleteMaterial(ctx context.Context, materialID string) erro
 		return fmt.Errorf("gagal hapus relasi materi kelas: %w", err)
 	}
 
-	// Soft delete associated material files
-	queryMF := `UPDATE material_files SET deleted_at = NOW() WHERE material_id = ? AND deleted_at IS NULL`
+	// Delete associated material files (table has no deleted_at column)
+	queryMF := `DELETE FROM material_files WHERE material_id = ?`
 	if _, err := tx.ExecContext(ctx, queryMF, materialID); err != nil {
 		return fmt.Errorf("gagal hapus file lampiran materi: %w", err)
 	}
@@ -428,14 +466,20 @@ func (r *repository) DeleteMaterial(ctx context.Context, materialID string) erro
 	return tx.Commit()
 }
 
+// RenameTopic renames a topic in both the topics table and materials.topic column
 func (r *repository) RenameTopic(ctx context.Context, classID, oldTopic, newTopic string) error {
-	query := `
-		UPDATE materials m
-		JOIN material_classes mc ON mc.material_id = m.id
-		SET m.topic = ?, m.updated_at = NOW()
-		WHERE mc.class_id = ? AND m.topic = ? AND m.deleted_at IS NULL AND mc.deleted_at IS NULL
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("gagal memulai transaksi rename topik: %w", err)
+	}
+	defer tx.Rollback()
+
+	// 1. Update the topics table
+	queryTopics := `
+		UPDATE topics SET name = ?, updated_at = NOW()
+		WHERE class_id = ? AND name = ? AND deleted_at IS NULL
 	`
-	res, err := r.db.ExecContext(ctx, query, newTopic, classID, oldTopic)
+	res, err := tx.ExecContext(ctx, queryTopics, newTopic, classID, oldTopic)
 	if err != nil {
 		return fmt.Errorf("gagal ubah nama topik: %w", err)
 	}
@@ -447,17 +491,34 @@ func (r *repository) RenameTopic(ctx context.Context, classID, oldTopic, newTopi
 		return ErrTopicNotFound
 	}
 
-	return nil
-}
-
-func (r *repository) DeleteTopic(ctx context.Context, classID, topic string) error {
-	query := `
+	// 2. Also update the materials.topic column for consistency
+	queryMaterials := `
 		UPDATE materials m
 		JOIN material_classes mc ON mc.material_id = m.id
-		SET m.topic = 'Tidak ada topik', m.updated_at = NOW()
+		SET m.topic = ?, m.updated_at = NOW()
 		WHERE mc.class_id = ? AND m.topic = ? AND m.deleted_at IS NULL AND mc.deleted_at IS NULL
 	`
-	res, err := r.db.ExecContext(ctx, query, classID, topic)
+	if _, err := tx.ExecContext(ctx, queryMaterials, newTopic, classID, oldTopic); err != nil {
+		return fmt.Errorf("gagal sinkronisasi nama topik di materi: %w", err)
+	}
+
+	return tx.Commit()
+}
+
+// DeleteTopic soft-deletes a topic from the topics table and resets materials to default topic
+func (r *repository) DeleteTopic(ctx context.Context, classID, topic string) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("gagal memulai transaksi hapus topik: %w", err)
+	}
+	defer tx.Rollback()
+
+	// 1. Soft-delete from topics table
+	queryTopics := `
+		UPDATE topics SET deleted_at = NOW()
+		WHERE class_id = ? AND name = ? AND deleted_at IS NULL
+	`
+	res, err := tx.ExecContext(ctx, queryTopics, classID, topic)
 	if err != nil {
 		return fmt.Errorf("gagal hapus topik: %w", err)
 	}
@@ -469,12 +530,23 @@ func (r *repository) DeleteTopic(ctx context.Context, classID, topic string) err
 		return ErrTopicNotFound
 	}
 
-	return nil
+	// 2. Reset materials.topic to default
+	queryMaterials := `
+		UPDATE materials m
+		JOIN material_classes mc ON mc.material_id = m.id
+		SET m.topic = 'Tidak ada topik', m.updated_at = NOW()
+		WHERE mc.class_id = ? AND m.topic = ? AND m.deleted_at IS NULL AND mc.deleted_at IS NULL
+	`
+	if _, err := tx.ExecContext(ctx, queryMaterials, classID, topic); err != nil {
+		return fmt.Errorf("gagal reset topik materi: %w", err)
+	}
+
+	return tx.Commit()
 }
 
 func insertMaterialFiles(ctx context.Context, tx *sql.Tx, materialID string, attachments []MaterialFileDTO) error {
 	queryFile := `
-		INSERT INTO material_files (id, material_id, file_url, file_name, file_type, file_size, sort_order, created_at)
+		INSERT INTO material_files (id, material_id, file_url, file_name, file_type, file_size, sort_order, uploaded_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, NOW())
 	`
 	for idx, att := range attachments {
@@ -501,7 +573,7 @@ func (r *repository) batchGetAttachments(ctx context.Context, materialIDs []stri
 	query := fmt.Sprintf(`
 		SELECT id, material_id, file_url, file_name, file_type, file_size, sort_order
 		FROM material_files
-		WHERE material_id IN (%s) AND deleted_at IS NULL
+		WHERE material_id IN (%s)
 		ORDER BY sort_order ASC
 	`, inClause)
 
@@ -537,12 +609,32 @@ func parseSizeBytes(sizeStr string) (int64, error) {
 		return 0, nil
 	}
 
-	val, err := strconv.ParseInt(clean, 10, 64)
-	if err == nil {
+	// 1. Try parsing directly as integer (raw bytes)
+	if val, err := strconv.ParseInt(clean, 10, 64); err == nil {
 		return val, nil
 	}
 
-	return 0, fmt.Errorf("%w: '%s'", ErrInvalidFileSize, sizeStr)
+	// 2. Try parsing float with unit (e.g. "1.5 MB", "500 KB", "100 B")
+	var num float64
+	var unit string
+	if _, err := fmt.Sscanf(clean, "%f %s", &num, &unit); err == nil {
+		unit = strings.ToUpper(strings.TrimSpace(unit))
+		switch unit {
+		case "B":
+			return int64(num), nil
+		case "KB":
+			return int64(num * 1024), nil
+		case "MB":
+			return int64(num * 1024 * 1024), nil
+		case "GB":
+			return int64(num * 1024 * 1024 * 1024), nil
+		case "TB":
+			return int64(num * 1024 * 1024 * 1024 * 1024), nil
+		}
+	}
+
+	// Default fallback to 0 B if unparseable, preventing API failures
+	return 0, nil
 }
 
 func formatSizeBytes(bytes int64) string {

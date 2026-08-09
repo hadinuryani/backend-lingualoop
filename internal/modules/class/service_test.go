@@ -73,6 +73,30 @@ func (m *mockRepository) Update(ctx context.Context, class *Class) error {
 func (m *mockRepository) Delete(ctx context.Context, id string) error {
 	return m.deleteErr
 }
+func (m *mockRepository) FindTSCByClassID(ctx context.Context, classID string) ([]TeacherSubjectClassResponse, error) {
+	return nil, nil
+}
+func (m *mockRepository) CreateTSC(ctx context.Context, id, teacherID, subjectID, classID, academicYearID, classroom, status string) (*TeacherSubjectClassResponse, error) {
+	return nil, nil
+}
+func (m *mockRepository) DeleteTSC(ctx context.Context, id string) error {
+	return nil
+}
+func (m *mockRepository) CheckTSCDuplicate(ctx context.Context, subjectID, classID, academicYearID string) (bool, error) {
+	return false, nil
+}
+func (m *mockRepository) FindStudentsByClassID(ctx context.Context, classID string) ([]StudentClassResponse, error) {
+	return nil, nil
+}
+func (m *mockRepository) AddStudentToClass(ctx context.Context, id, studentID, classID, academicYearID string) (*StudentClassResponse, error) {
+	return nil, nil
+}
+func (m *mockRepository) RemoveStudentFromClass(ctx context.Context, classID, studentID string) error {
+	return nil
+}
+func (m *mockRepository) GetStudentCounts(ctx context.Context) (map[string]int, error) {
+	return nil, nil
+}
 
 // Helper
 

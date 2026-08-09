@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"backend-lingualoop/config"
 	"backend-lingualoop/database"
@@ -24,12 +25,25 @@ func main() {
 	// Tentukan path folder migrations
 	migrationsDir := filepath.Join("database", "migrations")
 
-	// Cek apakah ada argumen custom path
-	if len(os.Args) > 1 {
-		migrationsDir = os.Args[1]
+	isFresh := false
+	for _, arg := range os.Args[1:] {
+		if arg == "fresh" || arg == "--fresh" {
+			isFresh = true
+		} else if arg != "" && !strings.HasPrefix(arg, "-") {
+			migrationsDir = arg
+		}
 	}
 
 	slog.Info("LinguaLoop - Database Migration Runner")
+
+	if isFresh {
+		slog.Warn("FRESH RESET: Menghapus semua tabel dari database...")
+		if err := database.DropAllTables(context.Background(), db); err != nil {
+			slog.Error("Gagal drop all tables", "error", err)
+			os.Exit(1)
+		}
+	}
+
 	slog.Info(fmt.Sprintf("Folder migrasi: %s", migrationsDir))
 
 	// Jalankan semua migrasi yang pending

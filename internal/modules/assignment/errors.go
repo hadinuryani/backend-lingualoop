@@ -19,4 +19,6 @@ var (
 	ErrAcademicYearNotFound      = errors.New("tahun akademik aktif tidak ditemukan di sistem")
 	ErrAcademicYearInvalid       = errors.New("semester pada tahun akademik aktif belum dikonfigurasi secara valid")
 	ErrSubjectRequired           = errors.New("silakan pilih mata pelajaran secara spesifik karena anda mengajar lebih dari satu mata pelajaran di kelas ini")
+	ErrCommentNotFound           = errors.New("komentar tidak ditemukan")
+	ErrCommentForbidden          = errors.New("anda tidak memiliki hak akses untuk mengubah/menghapus komentar ini")
 )

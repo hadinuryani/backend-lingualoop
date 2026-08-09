@@ -17,7 +17,8 @@ func RegisterRoute(router *gin.RouterGroup, db *sql.DB) {
 		regionRoute.GET("/provinces", handler.GetAllProvinces)
 		regionRoute.GET("/provinces/:id", handler.GetProvinceByID)
 
-		// Cities (nested under province)
+		// Cities
+		regionRoute.GET("/cities", handler.GetAllCities)
 		regionRoute.GET("/provinces/:id/cities", handler.GetCitiesByProvinceID)
 		regionRoute.GET("/cities/:id", handler.GetCityByID)
 

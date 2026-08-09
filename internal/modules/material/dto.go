@@ -11,12 +11,13 @@ const (
 )
 
 type AuthorDTO struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Role string `json:"role"`
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Role  string `json:"role"`
+	Photo string `json:"photo,omitempty"`
 }
 
-func newAuthorDTO(id, name, roleStr string) AuthorDTO {
+func newAuthorDTO(id, name, roleStr, photoStr string) AuthorDTO {
 	displayRole := roleStr
 	switch UserRole(roleStr) {
 	case RoleTeacher:
@@ -27,9 +28,10 @@ func newAuthorDTO(id, name, roleStr string) AuthorDTO {
 		displayRole = "Administrator"
 	}
 	return AuthorDTO{
-		ID:   id,
-		Name: name,
-		Role: displayRole,
+		ID:    id,
+		Name:  name,
+		Role:  displayRole,
+		Photo: photoStr,
 	}
 }
 
@@ -56,9 +58,16 @@ type MaterialResponse struct {
 	Attachments []MaterialFileDTO `json:"attachments"`
 }
 
+// TopicResponse represents a topic record from the topics table
+type TopicResponse struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	SortOrder int    `json:"sortOrder"`
+}
+
 type PaginatedMaterialsResponse struct {
 	Data       []MaterialResponse `json:"data"`
-	Topics     []string           `json:"topics"`
+	Topics     []TopicResponse    `json:"topics"`
 	Page       int                `json:"page"`
 	Limit      int                `json:"limit"`
 	Total      int                `json:"total"`
@@ -82,4 +91,9 @@ type UpdateMaterialRequest struct {
 type RenameTopicRequest struct {
 	OldTopic string `json:"oldTopic" binding:"required"`
 	NewTopic string `json:"newTopic" binding:"required"`
+}
+
+// CreateTopicRequest is the request body for creating a new topic
+type CreateTopicRequest struct {
+	Name string `json:"name" binding:"required"`
 }

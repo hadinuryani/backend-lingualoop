@@ -14,6 +14,9 @@ func RegisterRoute(router *gin.RouterGroup, db *sql.DB) {
 	// Class Material Routes
 	router.GET("/classes/:id/materials", handler.GetClassMaterials)
 	router.POST("/classes/:id/materials", handler.CreateMaterial)
+
+	// Topic Management Routes
+	router.POST("/classes/:id/materials/topics", handler.CreateTopic)
 	router.PUT("/classes/:id/materials/topics/rename", handler.RenameTopic)
 	router.DELETE("/classes/:id/materials/topics", handler.DeleteTopic)
 

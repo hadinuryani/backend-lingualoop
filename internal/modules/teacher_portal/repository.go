@@ -39,7 +39,7 @@ func NewRepository(db *sql.DB) Repository {
 
 func (r *repository) GetTeacherIDByUserID(ctx context.Context, userID string) (string, error) {
 	var teacherID string
-	err := r.db.QueryRowContext(ctx, `SELECT id FROM teachers WHERE user_id = ? AND deleted_at IS NULL LIMIT 1`, userID).Scan(&teacherID)
+	err := r.db.QueryRowContext(ctx, `SELECT id FROM teachers WHERE (user_id = ? OR id = ?) AND deleted_at IS NULL LIMIT 1`, userID, userID).Scan(&teacherID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", ErrTeacherNotFound
@@ -59,6 +59,10 @@ func scanTeacherClass(scanner Scanner) (TeacherClass, error) {
 		&c.Subject,
 		&c.Room,
 		&c.Enrolled,
+		&c.LogoFileID,
+		&c.LogoPath,
+		&c.ScheduleDay,
+		&c.SchedulePeriod,
 	)
 	if err != nil {
 		return c, fmt.Errorf("gagal scan data kelas guru: %w", err)
@@ -72,6 +76,7 @@ func scanTeacherSchedule(scanner Scanner) (TeacherSchedule, error) {
 		&s.ID,
 		&s.Day,
 		&s.Period,
+		&s.ClassID,
 		&s.ClassName,
 		&s.Room,
 		&s.Subject,
@@ -119,35 +124,47 @@ func (r *repository) GetScheduleConfig(ctx context.Context) (*ScheduleConfig, er
 
 func (r *repository) GetClassesByTeacherID(ctx context.Context, teacherID string) ([]TeacherClass, error) {
 	query := `
-		SELECT 
+		SELECT DISTINCT
 			c.id, 
 			c.class_name, 
 			COALESCE(m.name, 'Umum') as major_name,
 			c.capacity, 
-			s.name as subject_name, 
-			tsc.classroom,
-			COALESCE(sc_counts.total_enrolled, 0) as enrolled_count
-		FROM teacher_subject_classes tsc
-		JOIN classes c ON tsc.class_id = c.id
-		JOIN subjects s ON tsc.subject_id = s.id
-		JOIN academic_years ay ON tsc.academic_year_id = ay.id
-		LEFT JOIN majors m ON c.major_id = m.id
+			COALESCE(s.name, 'Wali Kelas') as subject_name, 
+			COALESCE(tsc.classroom, c.classroom, 'R. Kelas') as classroom,
+			COALESCE(sc_counts.total_enrolled, 0) as enrolled_count,
+			COALESCE(m.logo_file_id, '') as logo_file_id,
+			COALESCE(f.storage_path, '') as logo_path,
+			COALESCE(sch.day, '') as schedule_day,
+			COALESCE(sch.period, 0) as schedule_period
+		FROM classes c
+		LEFT JOIN teacher_subject_classes tsc ON tsc.class_id = c.id AND tsc.teacher_id = ? AND tsc.deleted_at IS NULL
+		LEFT JOIN subjects s ON tsc.subject_id = s.id AND s.deleted_at IS NULL
+		LEFT JOIN academic_years ay ON c.academic_year_id = ay.id AND ay.deleted_at IS NULL
+		LEFT JOIN majors m ON c.major_id = m.id AND m.deleted_at IS NULL
+		LEFT JOIN files f ON m.logo_file_id = f.id AND f.deleted_at IS NULL
+		LEFT JOIN (
+			SELECT s1.class_id, s1.teacher_id, s1.day, s1.period
+			FROM schedules s1
+			INNER JOIN (
+				SELECT class_id, teacher_id, MIN(id) as min_id
+				FROM schedules
+				WHERE deleted_at IS NULL
+				GROUP BY class_id, teacher_id
+			) s2 ON s1.id = s2.min_id
+		) sch ON sch.class_id = c.id AND sch.teacher_id = ?
 		LEFT JOIN (
 			SELECT class_id, COUNT(*) as total_enrolled 
 			FROM student_classes 
 			WHERE is_active = 1 AND deleted_at IS NULL 
 			GROUP BY class_id
 		) sc_counts ON sc_counts.class_id = c.id
-		WHERE tsc.teacher_id = ? 
-		AND ay.status = 'Aktif'
-		AND ay.deleted_at IS NULL
+		WHERE (tsc.teacher_id = ? OR c.homeroom_teacher_id = ?) 
 		AND c.is_active = 1 
-		AND tsc.deleted_at IS NULL
 		AND c.deleted_at IS NULL
 		ORDER BY c.class_name ASC
 	`
 
-	rows, err := r.db.QueryContext(ctx, query, teacherID)
+	rows, err := r.db.QueryContext(ctx, query, teacherID, teacherID, teacherID, teacherID)
 	if err != nil {
 		return nil, fmt.Errorf("gagal query daftar kelas guru: %w", err)
 	}
@@ -179,6 +196,7 @@ func (r *repository) GetSchedulesByTeacherID(ctx context.Context, teacherID stri
 			sch.id,
 			sch.day,
 			sch.period,
+			c.id as class_id,
 			c.class_name,
 			tsc.classroom,
 			s.name as subject_name,

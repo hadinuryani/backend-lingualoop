@@ -307,3 +307,46 @@ func executeMigration(conn *sql.Conn, ctx context.Context, m Migration) error {
 
 	return tx.Commit()
 }
+
+func DropAllTables(ctx context.Context, db *sql.DB) error {
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("gagal koneksi database: %w", err)
+	}
+	defer conn.Close()
+
+	if _, err := conn.ExecContext(ctx, "SET FOREIGN_KEY_CHECKS = 0;"); err != nil {
+		return fmt.Errorf("gagal menonaktifkan foreign key checks: %w", err)
+	}
+	defer func() {
+		_, _ = conn.ExecContext(ctx, "SET FOREIGN_KEY_CHECKS = 1;")
+	}()
+
+	rows, err := conn.QueryContext(ctx, `
+		SELECT table_name 
+		FROM information_schema.tables 
+		WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'
+	`)
+	if err != nil {
+		return fmt.Errorf("gagal mengambil daftar tabel: %w", err)
+	}
+	defer rows.Close()
+
+	var tables []string
+	for rows.Next() {
+		var tableName string
+		if err := rows.Scan(&tableName); err == nil {
+			tables = append(tables, tableName)
+		}
+	}
+
+	for _, table := range tables {
+		slog.Info("Dropping table", "table", table)
+		if _, err := conn.ExecContext(ctx, fmt.Sprintf("DROP TABLE IF EXISTS `%s`;", table)); err != nil {
+			return fmt.Errorf("gagal drop table %s: %w", table, err)
+		}
+	}
+
+	slog.Info("Semua tabel di database berhasil di-drop.")
+	return nil
+}

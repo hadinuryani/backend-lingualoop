@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"backend-lingualoop/pkg/response"
+
 	"github.com/gin-gonic/gin"
 )
 
@@ -77,6 +78,31 @@ func (h *Handler) GetProvinceByID(c *gin.Context) {
 	}
 
 	response.Success(c, http.StatusOK, response.MsgSuccess, province)
+}
+
+// GetAllCities godoc
+// @Summary      Get All Cities
+// @Description  Retrieve a list of all cities/regencies across provinces. Supports optional search by name.
+// @Tags         Region
+// @Produce      json
+// @Param        search query string false "Search city by name"
+// @Success      200 {object} response.DefaultResponse{data=[]CityResponse}
+// @Failure      500 {object} response.DefaultResponse
+// @Router       /region/cities [get]
+// @Security      BearerAuth
+func (h *Handler) GetAllCities(c *gin.Context) {
+	search := c.Query("search")
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+
+	cities, err := h.service.GetAllCities(ctx, search)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, err.Error(), nil)
+		return
+	}
+
+	response.Success(c, http.StatusOK, response.MsgSuccess, cities)
 }
 
 // GetCitiesByProvinceID godoc

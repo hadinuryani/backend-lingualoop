@@ -16,6 +16,7 @@ func RegisterRoute(rg *gin.RouterGroup, db *sql.DB) {
 		bankSoal.GET("", handler.GetBankSoalData)
 
 		bankSoal.POST("/topics", handler.CreateTopic)
+		bankSoal.PUT("/topics/:id", handler.UpdateTopic)
 		bankSoal.DELETE("/topics/:id", handler.DeleteTopic)
 
 		bankSoal.POST("/questions", handler.CreateQuestion)

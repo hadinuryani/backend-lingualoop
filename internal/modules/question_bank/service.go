@@ -8,6 +8,7 @@ import (
 type Service interface {
 	GetBankSoalData(ctx context.Context, userID string, userRole UserRole, topicFilter, typeFilter, searchQuery string) (*QuestionBankListResponse, error)
 	CreateTopic(ctx context.Context, userID string, userRole UserRole, req CreateTopicRequest) (*TopicDTO, error)
+	UpdateTopic(ctx context.Context, userID string, userRole UserRole, topicID string, req UpdateTopicRequest) (*TopicDTO, error)
 	DeleteTopic(ctx context.Context, userID string, userRole UserRole, topicID string) error
 
 	CreateQuestion(ctx context.Context, userID string, userRole UserRole, req CreateQuestionRequest) (*QuestionDTO, error)
@@ -23,8 +24,13 @@ func NewService(repo Repository) Service {
 	return &service{repo: repo}
 }
 
+func isAllowedRole(role UserRole) bool {
+	r := strings.ToLower(strings.TrimSpace(string(role)))
+	return r == "teacher" || r == "guru" || r == "admin"
+}
+
 func (s *service) GetBankSoalData(ctx context.Context, userID string, userRole UserRole, topicFilter, typeFilter, searchQuery string) (*QuestionBankListResponse, error) {
-	if userRole != RoleTeacher && userRole != RoleAdmin {
+	if !isAllowedRole(userRole) {
 		return nil, ErrUnauthorizedAccess
 	}
 
@@ -58,7 +64,7 @@ func (s *service) GetBankSoalData(ctx context.Context, userID string, userRole U
 }
 
 func (s *service) CreateTopic(ctx context.Context, userID string, userRole UserRole, req CreateTopicRequest) (*TopicDTO, error) {
-	if userRole != RoleTeacher && userRole != RoleAdmin {
+	if !isAllowedRole(userRole) {
 		return nil, ErrUnauthorizedAccess
 	}
 
@@ -74,8 +80,25 @@ func (s *service) CreateTopic(ctx context.Context, userID string, userRole UserR
 	return s.repo.CreateTopic(ctx, teacherID, req.Name)
 }
 
+func (s *service) UpdateTopic(ctx context.Context, userID string, userRole UserRole, topicID string, req UpdateTopicRequest) (*TopicDTO, error) {
+	if !isAllowedRole(userRole) {
+		return nil, ErrUnauthorizedAccess
+	}
+
+	if strings.TrimSpace(req.Name) == "" {
+		return nil, ErrInvalidQuestionData
+	}
+
+	teacherID, err := s.repo.GetTeacherIDByUserID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.repo.UpdateTopic(ctx, teacherID, topicID, req.Name)
+}
+
 func (s *service) DeleteTopic(ctx context.Context, userID string, userRole UserRole, topicID string) error {
-	if userRole != RoleTeacher && userRole != RoleAdmin {
+	if !isAllowedRole(userRole) {
 		return ErrUnauthorizedAccess
 	}
 
@@ -88,7 +111,7 @@ func (s *service) DeleteTopic(ctx context.Context, userID string, userRole UserR
 }
 
 func (s *service) CreateQuestion(ctx context.Context, userID string, userRole UserRole, req CreateQuestionRequest) (*QuestionDTO, error) {
-	if userRole != RoleTeacher && userRole != RoleAdmin {
+	if !isAllowedRole(userRole) {
 		return nil, ErrUnauthorizedAccess
 	}
 
@@ -122,7 +145,7 @@ func (s *service) CreateQuestion(ctx context.Context, userID string, userRole Us
 }
 
 func (s *service) UpdateQuestion(ctx context.Context, userID string, userRole UserRole, questionID string, req UpdateQuestionRequest) (*QuestionDTO, error) {
-	if userRole != RoleTeacher && userRole != RoleAdmin {
+	if !isAllowedRole(userRole) {
 		return nil, ErrUnauthorizedAccess
 	}
 
@@ -156,7 +179,7 @@ func (s *service) UpdateQuestion(ctx context.Context, userID string, userRole Us
 }
 
 func (s *service) DeleteQuestion(ctx context.Context, userID string, userRole UserRole, questionID string) error {
-	if userRole != RoleTeacher && userRole != RoleAdmin {
+	if !isAllowedRole(userRole) {
 		return ErrUnauthorizedAccess
 	}
 

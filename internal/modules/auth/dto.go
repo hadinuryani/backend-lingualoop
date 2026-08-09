@@ -12,6 +12,7 @@ type UserDTO struct {
 	FullName  string `json:"full_name"`
 	Role      string `json:"role"`
 	AvatarURL string `json:"avatar_url,omitempty"`
+	Photo     string `json:"photo,omitempty"`
 	IsActive  bool   `json:"is_active"`
 }
 

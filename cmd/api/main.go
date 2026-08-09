@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"os"
@@ -41,6 +42,11 @@ func main() {
 		os.Exit(1)
 	}
 	defer db.Close()
+
+	// Run Database Migrations automatically on startup
+	if err := database.RunMigrations(context.Background(), db, "database/migrations"); err != nil {
+		slog.Warn("Automatic database migration error", "error", err)
+	}
 
 	// Set instance global agar GetDB() dari package lain bisa mendapatkan instance yang sama
 	database.DB = db

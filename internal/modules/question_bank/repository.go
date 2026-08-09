@@ -15,6 +15,7 @@ type Repository interface {
 	GetTeacherIDByUserID(ctx context.Context, userID string) (string, error)
 	GetTopics(ctx context.Context, teacherID string) ([]TopicDTO, error)
 	CreateTopic(ctx context.Context, teacherID, name string) (*TopicDTO, error)
+	UpdateTopic(ctx context.Context, teacherID, topicID, name string) (*TopicDTO, error)
 	DeleteTopic(ctx context.Context, teacherID, topicID string) error
 
 	GetQuestions(ctx context.Context, teacherID string, topicName, questionType, searchQuery string) ([]QuestionDTO, error)
@@ -59,8 +60,8 @@ func (r *repository) resolveTopicIDTx(ctx context.Context, tx *sql.Tx, teacherID
 	}
 
 	trimmed := strings.TrimSpace(reqTopicName)
-	if trimmed == "" {
-		trimmed = "Umum"
+	if trimmed == "" || strings.EqualFold(trimmed, "Umum") {
+		trimmed = "Semua Topik"
 	}
 
 	var topicID string
@@ -86,7 +87,7 @@ func (r *repository) GetTopics(ctx context.Context, teacherID string) ([]TopicDT
 			t.id, t.name,
 			(SELECT COUNT(*) FROM question_bank_items q WHERE q.topic_id = t.id AND q.teacher_id = t.teacher_id AND q.deleted_at IS NULL) as q_count
 		FROM question_bank_topics t
-		WHERE t.teacher_id = ? AND t.deleted_at IS NULL
+		WHERE t.teacher_id = ? AND t.deleted_at IS NULL AND LOWER(t.name) NOT IN ('umum', 'semua topik')
 		ORDER BY t.name ASC
 	`
 	rows, err := r.db.QueryContext(ctx, query, teacherID)
@@ -116,6 +117,10 @@ func (r *repository) GetTopics(ctx context.Context, teacherID string) ([]TopicDT
 
 func (r *repository) CreateTopic(ctx context.Context, teacherID, name string) (*TopicDTO, error) {
 	trimmed := strings.TrimSpace(name)
+	if strings.EqualFold(trimmed, "Semua Topik") || strings.EqualFold(trimmed, "Umum") {
+		return nil, ErrTopicAlreadyExists
+	}
+
 	var exists int
 	err := r.db.QueryRowContext(ctx, `SELECT 1 FROM question_bank_topics WHERE teacher_id = ? AND LOWER(name) = LOWER(?) AND deleted_at IS NULL LIMIT 1`, teacherID, trimmed).Scan(&exists)
 	if err == nil && exists == 1 {
@@ -135,6 +140,38 @@ func (r *repository) CreateTopic(ctx context.Context, teacherID, name string) (*
 		ID:             id,
 		Name:           trimmed,
 		QuestionsCount: 0,
+	}, nil
+}
+
+func (r *repository) UpdateTopic(ctx context.Context, teacherID, topicID, name string) (*TopicDTO, error) {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return nil, ErrInvalidQuestionData
+	}
+
+	var exists int
+	err := r.db.QueryRowContext(ctx, `SELECT 1 FROM question_bank_topics WHERE teacher_id = ? AND LOWER(name) = LOWER(?) AND id != ? AND deleted_at IS NULL LIMIT 1`, teacherID, trimmed, topicID).Scan(&exists)
+	if err == nil && exists == 1 {
+		return nil, ErrTopicAlreadyExists
+	}
+
+	res, err := r.db.ExecContext(ctx, `UPDATE question_bank_topics SET name = ?, updated_at = NOW() WHERE id = ? AND teacher_id = ? AND deleted_at IS NULL`, trimmed, topicID, teacherID)
+	if err != nil {
+		return nil, fmt.Errorf("gagal memperbarui topik bank soal: %w", err)
+	}
+
+	rowsAff, err := res.RowsAffected()
+	if err != nil || rowsAff == 0 {
+		return nil, ErrTopicNotFound
+	}
+
+	var count int
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM question_bank_items WHERE topic_id = ? AND teacher_id = ? AND deleted_at IS NULL`, topicID, teacherID).Scan(&count)
+
+	return &TopicDTO{
+		ID:             topicID,
+		Name:           trimmed,
+		QuestionsCount: count,
 	}, nil
 }
 
@@ -179,7 +216,7 @@ func (r *repository) GetQuestions(ctx context.Context, teacherID string, topicNa
 	query := `
 		SELECT 
 			q.id, q.teacher_id, q.topic_id, t.name as topic_name, q.question_type, q.question_text,
-			COALESCE(q.question_image, ''), COALESCE(q.options, ''), COALESCE(q.correct_answer, ''), COALESCE(q.answer_guide, ''),
+			COALESCE(q.question_image, ''), COALESCE(q.options, '[]'), COALESCE(q.correct_answer, ''), COALESCE(q.answer_guide, ''),
 			q.points, q.created_at
 		FROM question_bank_items q
 		JOIN question_bank_topics t ON t.id = q.topic_id
@@ -224,7 +261,7 @@ func (r *repository) GetQuestions(ctx context.Context, teacherID string, topicNa
 			return nil, fmt.Errorf("gagal scan butir soal bank soal: %w", err)
 		}
 
-		if optStr.Valid && strings.TrimSpace(optStr.String) != "" {
+		if optStr.Valid && strings.TrimSpace(optStr.String) != "" && optStr.String != "[]" {
 			if err := json.Unmarshal([]byte(optStr.String), &q.Options); err != nil {
 				return nil, fmt.Errorf("gagal parse opsi soal: %w", err)
 			}
@@ -250,7 +287,7 @@ func (r *repository) GetQuestionByID(ctx context.Context, teacherID, questionID 
 	query := `
 		SELECT 
 			q.id, q.teacher_id, q.topic_id, t.name as topic_name, q.question_type, q.question_text,
-			COALESCE(q.question_image, ''), COALESCE(q.options, ''), COALESCE(q.correct_answer, ''), COALESCE(q.answer_guide, ''),
+			COALESCE(q.question_image, ''), COALESCE(q.options, '[]'), COALESCE(q.correct_answer, ''), COALESCE(q.answer_guide, ''),
 			q.points, q.created_at
 		FROM question_bank_items q
 		JOIN question_bank_topics t ON t.id = q.topic_id
@@ -272,7 +309,7 @@ func (r *repository) GetQuestionByID(ctx context.Context, teacherID, questionID 
 		return nil, fmt.Errorf("gagal mengambil detail butir soal bank soal: %w", err)
 	}
 
-	if optStr.Valid && strings.TrimSpace(optStr.String) != "" {
+	if optStr.Valid && strings.TrimSpace(optStr.String) != "" && optStr.String != "[]" {
 		if err := json.Unmarshal([]byte(optStr.String), &q.Options); err != nil {
 			return nil, fmt.Errorf("gagal parse opsi soal: %w", err)
 		}
@@ -298,13 +335,28 @@ func (r *repository) CreateQuestion(ctx context.Context, teacherID string, req C
 		return nil, err
 	}
 
-	var optJSON []byte
+	var optVal any = nil
 	if len(req.Options) > 0 {
-		var err error
-		optJSON, err = json.Marshal(req.Options)
+		b, err := json.Marshal(req.Options)
 		if err != nil {
 			return nil, fmt.Errorf("gagal marshal opsi soal: %w", err)
 		}
+		optVal = string(b)
+	}
+
+	var imgVal any = nil
+	if strings.TrimSpace(req.QuestionImage) != "" {
+		imgVal = strings.TrimSpace(req.QuestionImage)
+	}
+
+	var correctVal any = nil
+	if strings.TrimSpace(req.CorrectAnswer) != "" {
+		correctVal = strings.TrimSpace(req.CorrectAnswer)
+	}
+
+	var guideVal any = nil
+	if strings.TrimSpace(req.AnswerGuide) != "" {
+		guideVal = strings.TrimSpace(req.AnswerGuide)
 	}
 
 	query := `
@@ -314,8 +366,8 @@ func (r *repository) CreateQuestion(ctx context.Context, teacherID string, req C
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
 	`
 	_, err = tx.ExecContext(ctx, query,
-		id, teacherID, topicID, req.QuestionType, req.QuestionText, req.QuestionImage,
-		string(optJSON), req.CorrectAnswer, req.AnswerGuide, req.Points,
+		id, teacherID, topicID, req.QuestionType, req.QuestionText, imgVal,
+		optVal, correctVal, guideVal, req.Points,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("gagal membuat butir soal bank soal: %w", err)
@@ -350,13 +402,28 @@ func (r *repository) UpdateQuestion(ctx context.Context, teacherID, questionID s
 		return nil, err
 	}
 
-	var optJSON []byte
+	var optVal any = nil
 	if len(req.Options) > 0 {
-		var err error
-		optJSON, err = json.Marshal(req.Options)
+		b, err := json.Marshal(req.Options)
 		if err != nil {
 			return nil, fmt.Errorf("gagal marshal opsi soal: %w", err)
 		}
+		optVal = string(b)
+	}
+
+	var imgVal any = nil
+	if strings.TrimSpace(req.QuestionImage) != "" {
+		imgVal = strings.TrimSpace(req.QuestionImage)
+	}
+
+	var correctVal any = nil
+	if strings.TrimSpace(req.CorrectAnswer) != "" {
+		correctVal = strings.TrimSpace(req.CorrectAnswer)
+	}
+
+	var guideVal any = nil
+	if strings.TrimSpace(req.AnswerGuide) != "" {
+		guideVal = strings.TrimSpace(req.AnswerGuide)
 	}
 
 	query := `
@@ -365,7 +432,7 @@ func (r *repository) UpdateQuestion(ctx context.Context, teacherID, questionID s
 			options = ?, correct_answer = ?, answer_guide = ?, points = ?, updated_at = NOW()
 		WHERE id = ? AND teacher_id = ? AND deleted_at IS NULL
 	`
-	_, err = tx.ExecContext(ctx, query, topicID, req.QuestionType, req.QuestionText, req.QuestionImage, string(optJSON), req.CorrectAnswer, req.AnswerGuide, req.Points, questionID, teacherID)
+	_, err = tx.ExecContext(ctx, query, topicID, req.QuestionType, req.QuestionText, imgVal, optVal, correctVal, guideVal, req.Points, questionID, teacherID)
 	if err != nil {
 		return nil, fmt.Errorf("gagal memperbarui butir soal bank soal: %w", err)
 	}

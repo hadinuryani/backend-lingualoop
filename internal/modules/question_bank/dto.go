@@ -33,6 +33,10 @@ type CreateTopicRequest struct {
 	Name string `json:"name" binding:"required"`
 }
 
+type UpdateTopicRequest struct {
+	Name string `json:"name" binding:"required"`
+}
+
 type CreateQuestionRequest struct {
 	TopicID       string      `json:"topic_id,omitempty"`
 	TopicName     string      `json:"bab,omitempty"`

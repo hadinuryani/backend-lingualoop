@@ -47,7 +47,7 @@ func (h *Handler) GetClassAnnouncements(c *gin.Context) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
 	defer cancel()
 
 	res, err := h.service.GetClassAnnouncements(ctx, classID, userID, userRole, page, limit)
@@ -77,7 +77,7 @@ func (h *Handler) GetAnnouncementByID(c *gin.Context) {
 	userID := c.GetString(middleware.CtxUserID)
 	userRole := UserRole(c.GetString(middleware.CtxRole))
 
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
 	defer cancel()
 
 	res, err := h.service.GetAnnouncementByID(ctx, annID, userID, userRole)
@@ -115,7 +115,7 @@ func (h *Handler) CreateAnnouncement(c *gin.Context) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
 	defer cancel()
 
 	res, err := h.service.CreateAnnouncement(ctx, classID, userID, userRole, req)
@@ -154,7 +154,7 @@ func (h *Handler) UpdateAnnouncement(c *gin.Context) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
 	defer cancel()
 
 	res, err := h.service.UpdateAnnouncement(ctx, annID, userID, userRole, req)
@@ -184,7 +184,7 @@ func (h *Handler) DeleteAnnouncement(c *gin.Context) {
 	userID := c.GetString(middleware.CtxUserID)
 	userRole := UserRole(c.GetString(middleware.CtxRole))
 
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
 	defer cancel()
 
 	if err := h.service.DeleteAnnouncement(ctx, annID, userID, userRole); err != nil {
@@ -222,7 +222,7 @@ func (h *Handler) GetAnnouncementComments(c *gin.Context) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
 	defer cancel()
 
 	res, err := h.service.GetAnnouncementComments(ctx, annID, userID, userRole, page, limit)
@@ -261,7 +261,7 @@ func (h *Handler) AddComment(c *gin.Context) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
 	defer cancel()
 
 	comment, err := h.service.AddComment(ctx, annID, userID, userRole, req)
@@ -291,7 +291,7 @@ func (h *Handler) DeleteComment(c *gin.Context) {
 	userID := c.GetString(middleware.CtxUserID)
 	userRole := UserRole(c.GetString(middleware.CtxRole))
 
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
 	defer cancel()
 
 	if err := h.service.DeleteComment(ctx, commentID, userID, userRole); err != nil {
@@ -329,7 +329,7 @@ func (h *Handler) VotePoll(c *gin.Context) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
 	defer cancel()
 
 	if err := h.service.VotePoll(ctx, pollID, req.OptionID, userID, userRole); err != nil {
@@ -359,6 +359,9 @@ func parsePagination(c *gin.Context) (int, int, error) {
 
 func handleError(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		response.Error(c, http.StatusGatewayTimeout, "Proses membutuhkan waktu terlalu lama (request timeout)", nil)
+
 	case errors.Is(err, ErrUnauthorizedAccess), errors.Is(err, ErrAnnouncementForbidden), errors.Is(err, ErrAnnouncementCreateForbidden), errors.Is(err, ErrCommentForbidden):
 		response.Error(c, http.StatusForbidden, err.Error(), nil)
 

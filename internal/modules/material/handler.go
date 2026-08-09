@@ -195,6 +195,45 @@ func (h *Handler) DeleteMaterial(c *gin.Context) {
 	response.Success(c, http.StatusOK, "Materi pelajaran berhasil dihapus", nil)
 }
 
+// CreateTopic membuat topik baru untuk kelas
+// @Summary      Create topic
+// @Description  Create a new topic for class materials (Teacher & Admin only)
+// @Tags         Materials
+// @Accept       json
+// @Produce      json
+// @Param        id    path      string              true  "Class ID"
+// @Param        body  body      CreateTopicRequest  true  "Topic Payload"
+// @Success      201  {object}  response.DefaultResponse{data=TopicResponse}
+// @Failure      400  {object}  response.DefaultResponse
+// @Failure      401  {object}  response.DefaultResponse
+// @Failure      403  {object}  response.DefaultResponse
+// @Failure      409  {object}  response.DefaultResponse
+// @Failure      500  {object}  response.DefaultResponse
+// @Router       /classes/{id}/materials/topics [post]
+// @Security     BearerAuth
+func (h *Handler) CreateTopic(c *gin.Context) {
+	classID := c.Param("id")
+	userID := c.GetString(middleware.CtxUserID)
+	userRole := UserRole(c.GetString(middleware.CtxRole))
+
+	var req CreateTopicRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, "Format input tidak valid", nil)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+
+	res, err := h.service.CreateTopic(ctx, classID, userID, userRole, req)
+	if err != nil {
+		handleError(c, err)
+		return
+	}
+
+	response.Success(c, http.StatusCreated, "Topik berhasil ditambahkan", res)
+}
+
 // RenameTopic mengubah nama topik materi di kelas
 // @Summary      Rename topic
 // @Description  Rename topic for class materials
@@ -293,11 +332,14 @@ func handleError(c *gin.Context, err error) {
 	case errors.Is(err, ErrMaterialNotFound), errors.Is(err, ErrAcademicYearNotFound), errors.Is(err, ErrTopicNotFound):
 		response.Error(c, http.StatusNotFound, err.Error(), nil)
 
-	case errors.Is(err, ErrInvalidMaterialTitle), errors.Is(err, ErrDefaultTopicProtected):
+	case errors.Is(err, ErrInvalidMaterialTitle), errors.Is(err, ErrDefaultTopicProtected), errors.Is(err, ErrInvalidTopicName):
 		response.Error(c, http.StatusBadRequest, err.Error(), nil)
+
+	case errors.Is(err, ErrTopicAlreadyExists):
+		response.Error(c, http.StatusConflict, err.Error(), nil)
 
 	default:
 		slog.Error("Unhandled material module internal error", "error", err)
-		response.Error(c, http.StatusInternalServerError, "Terjadi kesalahan internal pada server", nil)
+		response.Error(c, http.StatusInternalServerError, err.Error(), nil)
 	}
 }

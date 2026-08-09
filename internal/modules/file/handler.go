@@ -55,3 +55,40 @@ func (h *Handler) UploadImage(c *gin.Context) {
 
 	response.Success(c, http.StatusCreated, "Berhasil mengunggah file", res)
 }
+
+// UploadFile handles general file upload (images + documents)
+func (h *Handler) UploadFile(c *gin.Context) {
+	file, header, err := c.Request.FormFile("file")
+	if err != nil {
+		response.Error(c, http.StatusBadRequest, "File tidak ditemukan dalam request", nil)
+		return
+	}
+	defer file.Close()
+
+	resourceType := c.PostForm("resource_type")
+	if resourceType == "" {
+		resourceType = "announcements"
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
+	defer cancel()
+
+	// Get authenticated user ID
+	var uploadedBy *string
+	if uid, exists := c.Get("user_id"); exists {
+		idStr := uid.(string)
+		uploadedBy = &idStr
+	}
+
+	res, err := h.service.UploadFile(ctx, file, header, resourceType, uploadedBy)
+	if err != nil {
+		statusCode := http.StatusInternalServerError
+		if err == ErrInvalidFileType || err == ErrFileTooLarge {
+			statusCode = http.StatusBadRequest
+		}
+		response.Error(c, statusCode, err.Error(), nil)
+		return
+	}
+
+	response.Success(c, http.StatusCreated, "Berhasil mengunggah file", res)
+}

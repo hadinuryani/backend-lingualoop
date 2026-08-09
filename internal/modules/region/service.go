@@ -12,6 +12,7 @@ type Service interface {
 	GetProvinceByID(ctx context.Context, id int) (*ProvinceResponse, error)
 
 	// Cities
+	GetAllCities(ctx context.Context, search string) ([]*CityResponse, error)
 	GetCitiesByProvinceID(ctx context.Context, provinceID int, search string) ([]*CityResponse, error)
 	GetCityByID(ctx context.Context, id int) (*CityResponse, error)
 
@@ -69,6 +70,19 @@ func (s *service) GetProvinceByID(ctx context.Context, id int) (*ProvinceRespons
 }
 
 // ======================== CITIES ========================
+
+func (s *service) GetAllCities(ctx context.Context, search string) ([]*CityResponse, error) {
+	cities, err := s.repo.FindAllCities(ctx, search)
+	if err != nil {
+		return nil, logSystemError("Failed to query all cities", err, "search", search)
+	}
+
+	if cities == nil {
+		cities = []*CityResponse{}
+	}
+
+	return cities, nil
+}
 
 func (s *service) GetCitiesByProvinceID(ctx context.Context, provinceID int, search string) ([]*CityResponse, error) {
 	cities, err := s.repo.FindCitiesByProvinceID(ctx, provinceID, search)

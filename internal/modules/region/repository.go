@@ -13,6 +13,7 @@ type Repository interface {
 	FindProvinceByID(ctx context.Context, id int) (*Province, error)
 
 	// Cities
+	FindAllCities(ctx context.Context, search string) ([]*CityResponse, error)
 	FindCitiesByProvinceID(ctx context.Context, provinceID int, search string) ([]*CityResponse, error)
 	FindCityByID(ctx context.Context, id int) (*CityResponse, error)
 
@@ -81,6 +82,38 @@ func (r *repository) FindProvinceByID(ctx context.Context, id int) (*Province, e
 }
 
 // ======================== CITIES ========================
+
+func (r *repository) FindAllCities(ctx context.Context, search string) ([]*CityResponse, error) {
+	query := `
+		SELECT c.id, c.name, c.province_id, p.name AS province_name
+		FROM cities c
+		JOIN provinces p ON c.province_id = p.id
+	`
+	var args []interface{}
+
+	if search != "" {
+		query += ` WHERE c.name LIKE ?`
+		args = append(args, "%"+strings.ToUpper(search)+"%")
+	}
+
+	query += ` ORDER BY c.name ASC`
+
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var cities []*CityResponse
+	for rows.Next() {
+		var c CityResponse
+		if err := rows.Scan(&c.ID, &c.Name, &c.ProvinceID, &c.ProvinceName); err != nil {
+			return nil, err
+		}
+		cities = append(cities, &c)
+	}
+	return cities, rows.Err()
+}
 
 func (r *repository) FindCitiesByProvinceID(ctx context.Context, provinceID int, search string) ([]*CityResponse, error) {
 	query := `

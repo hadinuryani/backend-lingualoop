@@ -12,12 +12,13 @@ const (
 
 // AuthorDTO represents author information in responses
 type AuthorDTO struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Role string `json:"role"`
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Role  string `json:"role"`
+	Photo string `json:"photo,omitempty"`
 }
 
-func newAuthorDTO(id, name, roleStr string) AuthorDTO {
+func newAuthorDTO(id, name, roleStr, photoStr string) AuthorDTO {
 	displayRole := roleStr
 	switch UserRole(roleStr) {
 	case RoleTeacher:
@@ -29,9 +30,10 @@ func newAuthorDTO(id, name, roleStr string) AuthorDTO {
 	}
 
 	return AuthorDTO{
-		ID:   id,
-		Name: name,
-		Role: displayRole,
+		ID:    id,
+		Name:  name,
+		Role:  displayRole,
+		Photo: photoStr,
 	}
 }
 

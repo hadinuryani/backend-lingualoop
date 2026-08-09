@@ -11,13 +11,22 @@ const (
 )
 
 type TeacherClassResponse struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Major    string `json:"major"`
-	Enrolled int    `json:"enrolled"`
-	Capacity int    `json:"capacity"`
-	Subject  string `json:"subject"`
-	Room     string `json:"room"`
+	ID                 string `json:"id"`
+	Name               string `json:"name"`
+	Major              string `json:"major"`
+	Enrolled           int    `json:"enrolled"`
+	TotalStudents      int    `json:"total_students"`
+	TotalStudentsCamel int    `json:"totalStudents"`
+	TotalSiswa         int    `json:"total_siswa"`
+	Capacity           int    `json:"capacity"`
+	Subject            string `json:"subject"`
+	Room               string `json:"room"`
+	LogoFileID         string `json:"logo_file_id"`
+	Logo               string `json:"logo"`
+	LogoURL            string `json:"logo_url"`
+	ScheduleDay        string `json:"schedule_day"`
+	ScheduleTime       string `json:"schedule_time"`
+	NextClass          string `json:"next_class"`
 }
 
 type ArchivedClassDTO struct {
@@ -40,6 +49,7 @@ type ScheduleItem struct {
 	Day       string `json:"day"`
 	Period    int    `json:"period"`
 	Time      string `json:"time,omitempty"`
+	ClassID   string `json:"classId"`
 	ClassName string `json:"className"`
 	Room      string `json:"room"`
 	Subject   string `json:"subject"`

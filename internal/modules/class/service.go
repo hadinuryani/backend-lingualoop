@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -17,6 +18,17 @@ type Service interface {
 	CreateBatch(ctx context.Context, req ClassBatchRequest) ([]*ClassResponse, error)
 	Update(ctx context.Context, id string, req ClassUpdateRequest) (*ClassResponse, error)
 	Delete(ctx context.Context, id string) error
+
+	// Teacher Subject Class CRUD
+	GetTeacherSubjectsInClass(ctx context.Context, classID string) ([]TeacherSubjectClassResponse, error)
+	AssignTeacherSubject(ctx context.Context, classID string, req AssignTeacherSubjectRequest) (*TeacherSubjectClassResponse, error)
+	RemoveTeacherSubject(ctx context.Context, id string) error
+
+	// Student Class CRUD
+	GetStudentsInClass(ctx context.Context, classID string) ([]StudentClassResponse, error)
+	AddStudentToClass(ctx context.Context, classID string, req AddStudentToClassRequest) (*StudentClassResponse, error)
+	RemoveStudentFromClass(ctx context.Context, classID, studentID string) error
+	GetStudentCounts(ctx context.Context) (map[string]int, error)
 }
 
 type service struct {
@@ -147,23 +159,67 @@ func (s *service) CreateBatch(ctx context.Context, req ClassBatchRequest) ([]*Cl
 		capacity = 36
 	}
 
-	for _, gradeLevel := range req.GradeLevels {
+	gradeLevels := req.GradeLevels
+	if len(gradeLevels) == 0 && len(req.LevelIDs) > 0 {
+		for _, lid := range req.LevelIDs {
+			var g int
+			if _, err := fmt.Sscanf(lid, "lvl-%d", &g); err == nil && g > 0 {
+				gradeLevels = append(gradeLevels, g)
+			} else if lid == "lvl-10" {
+				gradeLevels = append(gradeLevels, 10)
+			} else if lid == "lvl-11" {
+				gradeLevels = append(gradeLevels, 11)
+			} else if lid == "lvl-12" {
+				gradeLevels = append(gradeLevels, 12)
+			}
+		}
+	}
+
+	if len(gradeLevels) == 0 {
+		return nil, errors.New("tingkat kelas (grade_levels / level_ids) wajib diisi")
+	}
+
+	for _, gradeLevel := range gradeLevels {
 		levelID, levelName, err := s.repo.GetLevelByGrade(ctx, gradeLevel)
 		if err != nil {
 			slog.Error("Failed to get level by grade", "error", err)
 			return nil, ErrSystemFail
 		}
 
-		for i := 1; i <= req.Count; i++ {
-			className := fmt.Sprintf("%s %s %d", levelName, req.MajorCode, i)
-			
+		// Ambil nama kelas yang sudah ada untuk (levelID, majorID, academicYearID) untuk penomoran huruf berurutan (A, B, C...)
+		existingNames, _ := s.repo.FindNamesByLevelMajorYear(ctx, levelID, req.MajorID, req.AcademicYearID)
+		nextIndex := 0
+		if len(existingNames) > 0 {
+			maxIdx := -1
+			for _, name := range existingNames {
+				parts := strings.Split(strings.TrimSpace(name), " ")
+				if len(parts) > 0 {
+					lastChar := strings.ToUpper(parts[len(parts)-1])
+					if len(lastChar) == 1 && lastChar[0] >= 'A' && lastChar[0] <= 'Z' {
+						idx := int(lastChar[0] - 'A')
+						if idx > maxIdx {
+							maxIdx = idx
+						}
+					}
+				}
+			}
+			if maxIdx >= 0 {
+				nextIndex = maxIdx + 1
+			}
+		}
+
+		for i := 0; i < req.Count; i++ {
+			letterIdx := (nextIndex + i) % 26
+			letter := string(rune('A' + letterIdx))
+			className := fmt.Sprintf("%s %s %s", levelName, req.MajorCode, letter)
+
 			c := &Class{
 				ID:                uuid.New().String(),
 				AcademicYearID:    req.AcademicYearID,
 				MajorID:           &req.MajorID,
 				LevelID:           levelID,
 				GradeLevel:        gradeLevel,
-				ClassNumber:       i,
+				ClassNumber:       letterIdx + 1,
 				ClassName:         className,
 				Classroom:         nil,
 				Capacity:          capacity,
@@ -264,3 +320,108 @@ func mapEntityToDTO(c *Class) *ClassResponse {
 	}
 	return resp
 }
+
+// ==========================================
+// Teacher Subject Class (TSC) Service Methods
+// ==========================================
+
+func (s *service) GetTeacherSubjectsInClass(ctx context.Context, classID string) ([]TeacherSubjectClassResponse, error) {
+	results, err := s.repo.FindTSCByClassID(ctx, classID)
+	if err != nil {
+		slog.Error("Failed to get teacher subjects in class", "error", err, "classID", classID)
+		return nil, ErrSystemFail
+	}
+	return results, nil
+}
+
+func (s *service) AssignTeacherSubject(ctx context.Context, classID string, req AssignTeacherSubjectRequest) (*TeacherSubjectClassResponse, error) {
+	// Cek duplikat: 1 mapel hanya boleh 1 guru per kelas per tahun akademik
+	duplicate, err := s.repo.CheckTSCDuplicate(ctx, req.SubjectID, classID, req.AcademicYearID)
+	if err != nil {
+		slog.Error("Failed to check TSC duplicate", "error", err)
+		return nil, fmt.Errorf("gagal memeriksa duplikasi penugasan: %w", err)
+	}
+	if duplicate {
+		return nil, ErrTSCDuplicate
+	}
+
+	status := req.Status
+	if status == "" {
+		status = "Aktif"
+	}
+
+	newID := uuid.New().String()
+	result, err := s.repo.CreateTSC(ctx, newID, req.TeacherID, req.SubjectID, classID, req.AcademicYearID, req.Classroom, status)
+	if err != nil {
+		if errors.Is(err, ErrTSCDuplicate) {
+			return nil, ErrTSCDuplicate
+		}
+		slog.Error("Failed to create TSC", "error", err)
+		return nil, err
+	}
+
+	return result, nil
+}
+
+func (s *service) RemoveTeacherSubject(ctx context.Context, id string) error {
+	err := s.repo.DeleteTSC(ctx, id)
+	if err != nil {
+		if errors.Is(err, ErrTSCNotFound) {
+			return ErrTSCNotFound
+		}
+		slog.Error("Failed to delete TSC", "error", err, "id", id)
+		return ErrSystemFail
+	}
+	return nil
+}
+
+// ==========================================
+// Student Class Service Methods
+// ==========================================
+
+func (s *service) GetStudentsInClass(ctx context.Context, classID string) ([]StudentClassResponse, error) {
+	results, err := s.repo.FindStudentsByClassID(ctx, classID)
+	if err != nil {
+		slog.Error("Failed to get students in class", "error", err, "classID", classID)
+		return nil, ErrSystemFail
+	}
+	return results, nil
+}
+
+func (s *service) AddStudentToClass(ctx context.Context, classID string, req AddStudentToClassRequest) (*StudentClassResponse, error) {
+	newID := uuid.New().String()
+	result, err := s.repo.AddStudentToClass(ctx, newID, req.StudentID, classID, req.AcademicYearID)
+	if err != nil {
+		if errors.Is(err, ErrStudentAlreadyInClass) {
+			return nil, ErrStudentAlreadyInClass
+		}
+		slog.Error("Failed to add student to class", "error", err)
+		return nil, err
+	}
+	return result, nil
+}
+
+func (s *service) RemoveStudentFromClass(ctx context.Context, classID, studentID string) error {
+	err := s.repo.RemoveStudentFromClass(ctx, classID, studentID)
+	if err != nil {
+		if errors.Is(err, ErrStudentClassNotFound) {
+			return ErrStudentClassNotFound
+		}
+		slog.Error("Failed to remove student from class", "error", err, "classID", classID, "studentID", studentID)
+		return ErrSystemFail
+	}
+	return nil
+}
+
+func (s *service) GetStudentCounts(ctx context.Context) (map[string]int, error) {
+	counts, err := s.repo.GetStudentCounts(ctx)
+	if err != nil {
+		slog.Error("Failed to get student counts", "error", err)
+		return nil, ErrSystemFail
+	}
+	if counts == nil {
+		counts = make(map[string]int)
+	}
+	return counts, nil
+}
+

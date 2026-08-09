@@ -42,16 +42,18 @@ func (r *repository) GetCommentByID(ctx context.Context, commentID string) (*Com
 		SELECT %s
 		FROM announcement_comments c
 		JOIN users u ON c.author_user_id = u.id
+		LEFT JOIN teachers t ON t.user_id = u.id AND t.deleted_at IS NULL
+		LEFT JOIN students s ON s.user_id = u.id AND s.deleted_at IS NULL
 		WHERE c.id = ? AND c.deleted_at IS NULL
 	`, commentSelectColumns)
 
 	var c CommentDTO
-	var annID, authorID, authorName, authorRole string
+	var annID, authorID, authorName, authorRole, authorPhoto string
 	var parentIDStr sql.NullString
 	var createdAt time.Time
 
 	err := r.db.QueryRowContext(ctx, query, commentID).Scan(
-		&c.ID, &annID, &authorID, &authorName, &authorRole,
+		&c.ID, &annID, &authorID, &authorName, &authorRole, &authorPhoto,
 		&parentIDStr, &c.Content, &createdAt,
 	)
 	if err != nil {
@@ -62,7 +64,7 @@ func (r *repository) GetCommentByID(ctx context.Context, commentID string) (*Com
 	}
 
 	c.AnnouncementID = annID
-	c.Author = newAuthorDTO(authorID, authorName, authorRole)
+	c.Author = newAuthorDTO(authorID, authorName, authorRole, authorPhoto)
 	c.CreatedAt = createdAt
 	c.Date = createdAt.Format("02 Jan 2006 15:04")
 	if parentIDStr.Valid {
@@ -80,6 +82,8 @@ func (r *repository) GetPaginatedCommentsByAnnouncementID(ctx context.Context, a
 			COUNT(*) OVER() as total_count
 		FROM announcement_comments c
 		JOIN users u ON c.author_user_id = u.id
+		LEFT JOIN teachers t ON t.user_id = u.id AND t.deleted_at IS NULL
+		LEFT JOIN students s ON s.user_id = u.id AND s.deleted_at IS NULL
 		WHERE c.announcement_id = ? AND c.deleted_at IS NULL
 		ORDER BY c.created_at ASC
 		LIMIT ? OFFSET ?
@@ -96,12 +100,12 @@ func (r *repository) GetPaginatedCommentsByAnnouncementID(ctx context.Context, a
 
 	for rows.Next() {
 		var c CommentDTO
-		var annID, authorID, authorName, authorRole string
+		var annID, authorID, authorName, authorRole, authorPhoto string
 		var parentIDStr sql.NullString
 		var createdAt time.Time
 
 		err := rows.Scan(
-			&c.ID, &annID, &authorID, &authorName, &authorRole,
+			&c.ID, &annID, &authorID, &authorName, &authorRole, &authorPhoto,
 			&parentIDStr, &c.Content, &createdAt, &total,
 		)
 		if err != nil {
@@ -109,7 +113,7 @@ func (r *repository) GetPaginatedCommentsByAnnouncementID(ctx context.Context, a
 		}
 
 		c.AnnouncementID = annID
-		c.Author = newAuthorDTO(authorID, authorName, authorRole)
+		c.Author = newAuthorDTO(authorID, authorName, authorRole, authorPhoto)
 		c.CreatedAt = createdAt
 		c.Date = createdAt.Format("02 Jan 2006 15:04")
 		if parentIDStr.Valid {

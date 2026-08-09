@@ -19,6 +19,14 @@ type Repository interface {
 	CreateAssignment(ctx context.Context, classID, userID string, req CreateAssignmentRequest) (*AssignmentResponse, error)
 	UpdateAssignment(ctx context.Context, assignmentID, userID string, userRole UserRole, req UpdateAssignmentRequest) (*AssignmentResponse, error)
 	DeleteAssignment(ctx context.Context, assignmentID, userID string, userRole UserRole) error
+
+	GetAssignmentClassID(ctx context.Context, assignmentID string) (string, error)
+	AddComment(ctx context.Context, assignmentID, userID string, req CreateCommentRequest) (*CommentDTO, error)
+	ValidateCommentParent(ctx context.Context, assignmentID, parentID string) (bool, error)
+	GetCommentByID(ctx context.Context, commentID string) (*CommentDTO, error)
+	GetPaginatedCommentsByAssignmentID(ctx context.Context, assignmentID string, pagination Pagination) ([]CommentDTO, int, error)
+	UpdateComment(ctx context.Context, commentID, userID string, userRole UserRole, req UpdateCommentRequest) (*CommentDTO, error)
+	DeleteComment(ctx context.Context, commentID, userID string, userRole UserRole) error
 }
 
 type repository struct {
@@ -40,43 +48,37 @@ func (r *repository) CheckClassAccess(ctx context.Context, userID string, userRo
 	}
 
 	if userRole == RoleTeacher {
+		var isTeacherOfClass int
 		query := `
-			SELECT 1 FROM classes c 
-			WHERE c.id = ? AND c.deleted_at IS NULL AND (
-				EXISTS (
-					SELECT 1 FROM teachers t
-					WHERE t.id = c.homeroom_teacher_id AND t.user_id = ? AND t.deleted_at IS NULL
-				)
-				OR EXISTS (
-					SELECT 1 FROM teacher_subject_classes tsc
-					JOIN teachers t2 ON t2.id = tsc.teacher_id
-					JOIN academic_years ay ON ay.id = tsc.academic_year_id
-					WHERE tsc.class_id = c.id AND t2.user_id = ? AND ay.status = ? AND tsc.deleted_at IS NULL AND t2.deleted_at IS NULL AND ay.deleted_at IS NULL
-				)
-			)
+			SELECT 1 FROM teacher_subject_classes tsc
+			JOIN teachers t ON tsc.teacher_id = t.id
+			JOIN academic_years ay ON tsc.academic_year_id = ay.id
+			WHERE t.user_id = ? AND tsc.class_id = ? 
+			  AND ay.status = 'Aktif' 
+			  AND tsc.deleted_at IS NULL AND t.deleted_at IS NULL AND ay.deleted_at IS NULL
 			LIMIT 1
 		`
-		var exists int
-		err := r.db.QueryRowContext(ctx, query, classID, userID, userID, AcademicYearStatusActive).Scan(&exists)
+		err := r.db.QueryRowContext(ctx, query, userID, classID).Scan(&isTeacherOfClass)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return false, err
 		}
-		return exists == 1, nil
+		return isTeacherOfClass == 1, nil
 	}
 
 	if userRole == RoleStudent {
+		var isStudentInClass int
 		query := `
 			SELECT 1 FROM student_classes sc
-			JOIN students s ON s.id = sc.student_id
-			WHERE s.user_id = ? AND sc.class_id = ? AND sc.is_active = 1 AND sc.deleted_at IS NULL AND s.deleted_at IS NULL
+			JOIN students s ON sc.student_id = s.id
+			WHERE s.user_id = ? AND sc.class_id = ? AND sc.is_active = 1
+			  AND sc.deleted_at IS NULL AND s.deleted_at IS NULL
 			LIMIT 1
 		`
-		var exists int
-		err := r.db.QueryRowContext(ctx, query, userID, classID).Scan(&exists)
+		err := r.db.QueryRowContext(ctx, query, userID, classID).Scan(&isStudentInClass)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return false, err
 		}
-		return exists == 1, nil
+		return isStudentInClass == 1, nil
 	}
 
 	return false, nil
@@ -90,9 +92,15 @@ func (r *repository) GetAssignmentsByClassID(ctx context.Context, classID, userI
 			a.title, COALESCE(a.description, '') as description, a.type, a.question_mode, a.submission_type,
 			COALESCE(a.attachment_url, '') as attachment_url, COALESCE(a.attachment_name, '') as attachment_name,
 			a.deadline_mode, a.deadline_at, a.max_score, a.passing_score, a.random_question_count, a.status,
-			t.user_id as teacher_user_id, u.full_name as teacher_name, u.role as teacher_role,
+			t.user_id as teacher_user_id, COALESCE(t.full_name, u.full_name) as teacher_name, u.role as teacher_role, COALESCE(t.photo, '') as teacher_photo,
 			a.created_at,
 			(SELECT COUNT(*) FROM questions q WHERE q.assignment_id = a.id AND q.deleted_at IS NULL) as q_count,
+			(SELECT CASE
+				WHEN COUNT(DISTINCT q2.question_type) > 1 THEN 'CAMPURAN'
+				WHEN COUNT(DISTINCT q2.question_type) = 1 THEN MAX(q2.question_type)
+				ELSE 'MULTIPLE_CHOICE'
+			END FROM questions q2 WHERE q2.assignment_id = a.id AND q2.deleted_at IS NULL) as q_type_summary,
+			(SELECT COUNT(*) FROM assignment_comments ac2 WHERE ac2.assignment_id = a.id AND ac2.deleted_at IS NULL) as comments_count,
 			COUNT(*) OVER() AS total_count
 		FROM assignments a
 		JOIN assignment_classes ac ON ac.assignment_id = a.id
@@ -131,19 +139,21 @@ func (r *repository) GetAssignmentsByClassID(ctx context.Context, classID, userI
 
 	for rows.Next() {
 		var ass AssignmentResponse
-		var teacherUserID, teacherName, teacherRole string
+		var teacherUserID, teacherName, teacherRole, teacherPhoto string
 		var deadlineNull sql.NullTime
 		var randCountNull sql.NullInt64
 		var createdAt time.Time
 		var questionsCount int
+		var qTypeSummary string
+		var commentsCount int
 
 		err := rows.Scan(
 			&ass.ID, &ass.ClassID, &ass.SubjectID, &ass.SubjectName,
 			&ass.Title, &ass.Description, &ass.Type, &ass.QuestionMode, &ass.SubmissionType,
 			&ass.AttachmentURL, &ass.AttachmentName,
 			&ass.DeadlineMode, &deadlineNull, &ass.MaxScore, &ass.PassingScore, &randCountNull, &ass.Status,
-			&teacherUserID, &teacherName, &teacherRole,
-			&createdAt, &questionsCount, &total,
+			&teacherUserID, &teacherName, &teacherRole, &teacherPhoto,
+			&createdAt, &questionsCount, &qTypeSummary, &commentsCount, &total,
 		)
 		if err != nil {
 			return nil, 0, fmt.Errorf("gagal scan tugas: %w", err)
@@ -159,11 +169,13 @@ func (r *repository) GetAssignmentsByClassID(ctx context.Context, classID, userI
 			ass.RandomQuestionCount = &val
 		}
 
-		ass.Author = newAuthorDTO(teacherUserID, teacherName, teacherRole)
+		ass.Author = newAuthorDTO(teacherUserID, teacherName, teacherRole, teacherPhoto)
 		ass.CreatedAt = createdAt
 		ass.Date = createdAt.Format("02 Jan 2006 15:04")
 		ass.QuestionsCount = questionsCount
-		ass.Questions = []QuestionDTO{} // Omitted for scalable list view
+		ass.QuestionTypeSummary = qTypeSummary
+		ass.CommentsCount = commentsCount
+		ass.Questions = []QuestionDTO{}
 
 		list = append(list, ass)
 	}
@@ -186,7 +198,7 @@ func (r *repository) GetAssignmentByID(ctx context.Context, assignmentID, userID
 				a.title, COALESCE(a.description, '') as description, a.type, a.question_mode, a.submission_type,
 				COALESCE(a.attachment_url, '') as attachment_url, COALESCE(a.attachment_name, '') as attachment_name,
 				a.deadline_mode, a.deadline_at, a.max_score, a.passing_score, a.random_question_count, a.status,
-				t.user_id as teacher_user_id, u.full_name as teacher_name, u.role as teacher_role,
+				t.user_id as teacher_user_id, COALESCE(t.full_name, u.full_name) as teacher_name, u.role as teacher_role, COALESCE(t.photo, '') as teacher_photo,
 				a.created_at
 			FROM assignments a
 			JOIN assignment_classes ac ON ac.assignment_id = a.id
@@ -206,7 +218,7 @@ func (r *repository) GetAssignmentByID(ctx context.Context, assignmentID, userID
 				a.title, COALESCE(a.description, '') as description, a.type, a.question_mode, a.submission_type,
 				COALESCE(a.attachment_url, '') as attachment_url, COALESCE(a.attachment_name, '') as attachment_name,
 				a.deadline_mode, a.deadline_at, a.max_score, a.passing_score, a.random_question_count, a.status,
-				t.user_id as teacher_user_id, u.full_name as teacher_name, u.role as teacher_role,
+				t.user_id as teacher_user_id, COALESCE(t.full_name, u.full_name) as teacher_name, u.role as teacher_role, COALESCE(t.photo, '') as teacher_photo,
 				a.created_at
 			FROM assignments a
 			JOIN assignment_classes ac ON ac.assignment_id = a.id
@@ -234,7 +246,7 @@ func (r *repository) GetAssignmentByID(ctx context.Context, assignmentID, userID
 				a.title, COALESCE(a.description, '') as description, a.type, a.question_mode, a.submission_type,
 				COALESCE(a.attachment_url, '') as attachment_url, COALESCE(a.attachment_name, '') as attachment_name,
 				a.deadline_mode, a.deadline_at, a.max_score, a.passing_score, a.random_question_count, a.status,
-				t.user_id as teacher_user_id, u.full_name as teacher_name, u.role as teacher_role,
+				t.user_id as teacher_user_id, COALESCE(t.full_name, u.full_name) as teacher_name, u.role as teacher_role, COALESCE(t.photo, '') as teacher_photo,
 				a.created_at
 			FROM assignments a
 			JOIN assignment_classes ac ON ac.assignment_id = a.id
@@ -255,7 +267,7 @@ func (r *repository) GetAssignmentByID(ctx context.Context, assignmentID, userID
 
 func (r *repository) scanAssignmentRow(ctx context.Context, query string, args []any, userRole UserRole) (*AssignmentResponse, error) {
 	var ass AssignmentResponse
-	var teacherUserID, teacherName, teacherRole string
+	var teacherUserID, teacherName, teacherRole, teacherPhoto string
 	var deadlineNull sql.NullTime
 	var randCountNull sql.NullInt64
 	var createdAt time.Time
@@ -265,7 +277,7 @@ func (r *repository) scanAssignmentRow(ctx context.Context, query string, args [
 		&ass.Title, &ass.Description, &ass.Type, &ass.QuestionMode, &ass.SubmissionType,
 		&ass.AttachmentURL, &ass.AttachmentName,
 		&ass.DeadlineMode, &deadlineNull, &ass.MaxScore, &ass.PassingScore, &randCountNull, &ass.Status,
-		&teacherUserID, &teacherName, &teacherRole,
+		&teacherUserID, &teacherName, &teacherRole, &teacherPhoto,
 		&createdAt,
 	)
 	if err != nil {
@@ -285,7 +297,7 @@ func (r *repository) scanAssignmentRow(ctx context.Context, query string, args [
 		ass.RandomQuestionCount = &val
 	}
 
-	ass.Author = newAuthorDTO(teacherUserID, teacherName, teacherRole)
+	ass.Author = newAuthorDTO(teacherUserID, teacherName, teacherRole, teacherPhoto)
 	ass.CreatedAt = createdAt
 	ass.Date = createdAt.Format("02 Jan 2006 15:04")
 
@@ -299,6 +311,23 @@ func (r *repository) scanAssignmentRow(ctx context.Context, query string, args [
 		ass.Questions = []QuestionDTO{}
 	}
 	ass.QuestionsCount = countsMap[ass.ID]
+
+	// Compute question type summary from loaded questions
+	hasEssay, hasMC := false, false
+	for _, q := range ass.Questions {
+		if q.Type == QuestionTypeEssay {
+			hasEssay = true
+		} else {
+			hasMC = true
+		}
+	}
+	if hasEssay && hasMC {
+		ass.QuestionTypeSummary = "CAMPURAN"
+	} else if hasEssay {
+		ass.QuestionTypeSummary = QuestionTypeEssay
+	} else {
+		ass.QuestionTypeSummary = QuestionTypeMultipleChoice
+	}
 
 	return &ass, nil
 }
@@ -322,7 +351,12 @@ func (r *repository) CreateAssignment(ctx context.Context, classID, userID strin
 
 	// 2. Fetch active Academic Year ID and Semester with parameterized binding
 	var academicYearID, semesterVal string
-	queryAy := `SELECT id, semester FROM academic_years WHERE status = ? AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 1`
+	queryAy := `
+		SELECT id, CASE WHEN sem_genap_status != 'Belum Aktif' THEN 'GENAP' ELSE 'GANJIL' END AS semester
+		FROM academic_years 
+		WHERE status = ? AND deleted_at IS NULL 
+		ORDER BY created_at DESC LIMIT 1
+	`
 	if err := tx.QueryRowContext(ctx, queryAy, AcademicYearStatusActive).Scan(&academicYearID, &semesterVal); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrAcademicYearNotFound

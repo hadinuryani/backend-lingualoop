@@ -108,11 +108,11 @@ func (s *service) UpdateAnnouncement(ctx context.Context, announcementID, userID
 	if err != nil {
 		return nil, err
 	}
-	if !hasAccess {
+	if !hasAccess && existing.Author.ID != userID {
 		return nil, ErrUnauthorizedAccess
 	}
 
-	if userRole != RoleAdmin && existing.Author.ID != userID {
+	if userRole != RoleAdmin && userRole != RoleTeacher && existing.Author.ID != userID {
 		return nil, ErrAnnouncementForbidden
 	}
 
@@ -145,11 +145,11 @@ func (s *service) DeleteAnnouncement(ctx context.Context, announcementID, userID
 	if err != nil {
 		return err
 	}
-	if !hasAccess {
+	if !hasAccess && existing.Author.ID != userID {
 		return ErrUnauthorizedAccess
 	}
 
-	if userRole != RoleAdmin && existing.Author.ID != userID {
+	if userRole != RoleAdmin && userRole != RoleTeacher && existing.Author.ID != userID {
 		return ErrAnnouncementForbidden
 	}
 

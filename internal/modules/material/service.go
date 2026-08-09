@@ -12,6 +12,7 @@ type Service interface {
 	UpdateMaterial(ctx context.Context, materialID, userID string, userRole UserRole, req UpdateMaterialRequest) (*MaterialResponse, error)
 	DeleteMaterial(ctx context.Context, materialID, userID string, userRole UserRole) error
 
+	CreateTopic(ctx context.Context, classID, userID string, userRole UserRole, req CreateTopicRequest) (*TopicResponse, error)
 	RenameTopic(ctx context.Context, classID, userID string, userRole UserRole, req RenameTopicRequest) error
 	DeleteTopic(ctx context.Context, classID, topic, userID string, userRole UserRole) error
 }
@@ -145,6 +146,39 @@ func (s *service) DeleteMaterial(ctx context.Context, materialID, userID string,
 	return s.repo.DeleteMaterial(ctx, materialID)
 }
 
+func (s *service) CreateTopic(ctx context.Context, classID, userID string, userRole UserRole, req CreateTopicRequest) (*TopicResponse, error) {
+	if userRole != RoleTeacher && userRole != RoleAdmin {
+		return nil, ErrMaterialCreateForbidden
+	}
+
+	hasAccess, err := s.repo.CheckClassAccess(ctx, userID, userRole, classID)
+	if err != nil {
+		return nil, err
+	}
+	if !hasAccess {
+		return nil, ErrUnauthorizedAccess
+	}
+
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		return nil, ErrInvalidTopicName
+	}
+
+	if name == "Tidak ada topik" {
+		return nil, ErrDefaultTopicProtected
+	}
+
+	exists, err := s.repo.TopicExists(ctx, classID, name)
+	if err != nil {
+		return nil, err
+	}
+	if exists {
+		return nil, ErrTopicAlreadyExists
+	}
+
+	return s.repo.CreateTopic(ctx, classID, name)
+}
+
 func (s *service) RenameTopic(ctx context.Context, classID, userID string, userRole UserRole, req RenameTopicRequest) error {
 	if userRole != RoleTeacher && userRole != RoleAdmin {
 		return ErrMaterialForbidden
@@ -163,6 +197,15 @@ func (s *service) RenameTopic(ctx context.Context, classID, userID string, userR
 
 	if oldTopic == "Tidak ada topik" || newTopic == "Tidak ada topik" {
 		return ErrDefaultTopicProtected
+	}
+
+	// Check if new name already exists
+	exists, err := s.repo.TopicExists(ctx, classID, newTopic)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return ErrTopicAlreadyExists
 	}
 
 	return s.repo.RenameTopic(ctx, classID, oldTopic, newTopic)

@@ -43,12 +43,13 @@ const (
 )
 
 type AuthorDTO struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Role string `json:"role"`
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Role  string `json:"role"`
+	Photo string `json:"photo,omitempty"`
 }
 
-func newAuthorDTO(id, name, roleStr string) AuthorDTO {
+func newAuthorDTO(id, name, roleStr, photoStr string) AuthorDTO {
 	displayRole := roleStr
 	switch UserRole(roleStr) {
 	case RoleTeacher:
@@ -59,9 +60,10 @@ func newAuthorDTO(id, name, roleStr string) AuthorDTO {
 		displayRole = "Administrator"
 	}
 	return AuthorDTO{
-		ID:   id,
-		Name: name,
-		Role: displayRole,
+		ID:    id,
+		Name:  name,
+		Role:  displayRole,
+		Photo: photoStr,
 	}
 }
 
@@ -118,6 +120,8 @@ type AssignmentResponse struct {
 	Date                string        `json:"date"`
 	Questions           []QuestionDTO `json:"questions"`
 	QuestionsCount      int           `json:"questionsCount"`
+	QuestionTypeSummary string        `json:"questionTypeSummary"` // MULTIPLE_CHOICE, ESSAY, CAMPURAN
+	CommentsCount       int           `json:"commentsCount"`
 	AverageScore        *float64      `json:"averageScore,omitempty"`
 }
 
@@ -165,4 +169,31 @@ type UpdateAssignmentRequest struct {
 	RandomQuestionCount *int            `json:"randomQuestionCount"`
 	Status              string          `json:"status"`
 	Questions           []QuestionInput `json:"questions"`
+}
+
+type CommentDTO struct {
+	ID           string    `json:"id"`
+	AssignmentID string    `json:"assignmentId,omitempty"`
+	Author       AuthorDTO `json:"author"`
+	CreatedAt    time.Time `json:"createdAt"`
+	Date         string    `json:"date"`
+	Content      string    `json:"content"`
+	ParentID     *string   `json:"parentId"`
+}
+
+type PaginatedCommentsResponse struct {
+	Data       []CommentDTO `json:"data"`
+	Page       int          `json:"page"`
+	Limit      int          `json:"limit"`
+	Total      int          `json:"total"`
+	TotalPages int          `json:"totalPages"`
+}
+
+type CreateCommentRequest struct {
+	Content  string  `json:"content" binding:"required"`
+	ParentID *string `json:"parentId,omitempty"`
+}
+
+type UpdateCommentRequest struct {
+	Content string `json:"content" binding:"required"`
 }

@@ -213,7 +213,7 @@ func TestUpdateAnnouncement_ForbiddenForNonAuthor(t *testing.T) {
 		},
 	})
 
-	_, err := svc.UpdateAnnouncement(context.Background(), "ann-1", "teacher-other", RoleTeacher, UpdateAnnouncementRequest{
+	_, err := svc.UpdateAnnouncement(context.Background(), "ann-1", "student-other", RoleStudent, UpdateAnnouncementRequest{
 		Content: "Updated content",
 	})
 	if !errors.Is(err, ErrAnnouncementForbidden) {

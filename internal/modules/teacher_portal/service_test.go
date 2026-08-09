@@ -269,7 +269,7 @@ func TestCalculateStatus(t *testing.T) {
 // Tests: UpdateProfile validation
 
 func TestUpdateProfile_EmptyName(t *testing.T) {
-	svc := NewService(&mockRepository{})
+	svc := NewService(&mockRepository{}, nil)
 
 	_, err := svc.UpdateProfile(context.Background(), "user-1", UpdateTeacherProfileRequest{
 		FullName: "",
@@ -280,7 +280,7 @@ func TestUpdateProfile_EmptyName(t *testing.T) {
 }
 
 func TestUpdateProfile_WhitespaceName(t *testing.T) {
-	svc := NewService(&mockRepository{})
+	svc := NewService(&mockRepository{}, nil)
 
 	_, err := svc.UpdateProfile(context.Background(), "user-1", UpdateTeacherProfileRequest{
 		FullName: "   ",
@@ -291,7 +291,7 @@ func TestUpdateProfile_WhitespaceName(t *testing.T) {
 }
 
 func TestUpdateProfile_NameTooShort(t *testing.T) {
-	svc := NewService(&mockRepository{})
+	svc := NewService(&mockRepository{}, nil)
 
 	_, err := svc.UpdateProfile(context.Background(), "user-1", UpdateTeacherProfileRequest{
 		FullName: "AB",
@@ -303,7 +303,7 @@ func TestUpdateProfile_NameTooShort(t *testing.T) {
 
 func TestUpdateProfile_ValidName(t *testing.T) {
 	expectedProfile := &TeacherProfileDTO{FullName: "Ahmad Budi"}
-	svc := NewService(&mockRepository{updateResult: expectedProfile})
+	svc := NewService(&mockRepository{updateResult: expectedProfile}, nil)
 
 	result, err := svc.UpdateProfile(context.Background(), "user-1", UpdateTeacherProfileRequest{
 		FullName: "Ahmad Budi",
@@ -318,7 +318,7 @@ func TestUpdateProfile_ValidName(t *testing.T) {
 
 func TestUpdateProfile_NameIsTrimmed(t *testing.T) {
 	expectedProfile := &TeacherProfileDTO{FullName: "Budi"}
-	svc := NewService(&mockRepository{updateResult: expectedProfile})
+	svc := NewService(&mockRepository{updateResult: expectedProfile}, nil)
 
 	_, err := svc.UpdateProfile(context.Background(), "user-1", UpdateTeacherProfileRequest{
 		FullName: "  Budi  ",
@@ -334,7 +334,7 @@ func TestChangePassword_Success(t *testing.T) {
 	currentPassword := "oldpass123"
 	hash, _ := security.HashPassword(currentPassword)
 
-	svc := NewService(&mockRepository{passwordHash: hash})
+	svc := NewService(&mockRepository{passwordHash: hash}, nil)
 
 	err := svc.ChangePassword(context.Background(), "user-1", ChangePasswordRequest{
 		CurrentPassword: currentPassword,
@@ -347,7 +347,7 @@ func TestChangePassword_Success(t *testing.T) {
 }
 
 func TestChangePassword_EmptyCurrentPassword(t *testing.T) {
-	svc := NewService(&mockRepository{})
+	svc := NewService(&mockRepository{}, nil)
 
 	err := svc.ChangePassword(context.Background(), "user-1", ChangePasswordRequest{
 		CurrentPassword: "",
@@ -360,7 +360,7 @@ func TestChangePassword_EmptyCurrentPassword(t *testing.T) {
 }
 
 func TestChangePassword_WhitespaceCurrentPassword(t *testing.T) {
-	svc := NewService(&mockRepository{})
+	svc := NewService(&mockRepository{}, nil)
 
 	err := svc.ChangePassword(context.Background(), "user-1", ChangePasswordRequest{
 		CurrentPassword: "   ",
@@ -373,7 +373,7 @@ func TestChangePassword_WhitespaceCurrentPassword(t *testing.T) {
 }
 
 func TestChangePassword_NewPasswordTooShort(t *testing.T) {
-	svc := NewService(&mockRepository{})
+	svc := NewService(&mockRepository{}, nil)
 
 	err := svc.ChangePassword(context.Background(), "user-1", ChangePasswordRequest{
 		CurrentPassword: "current123",
@@ -386,7 +386,7 @@ func TestChangePassword_NewPasswordTooShort(t *testing.T) {
 }
 
 func TestChangePassword_NewPasswordTooLong(t *testing.T) {
-	svc := NewService(&mockRepository{})
+	svc := NewService(&mockRepository{}, nil)
 
 	longPassword := make([]byte, security.MaxPasswordBytes+1)
 	for i := range longPassword {
@@ -404,7 +404,7 @@ func TestChangePassword_NewPasswordTooLong(t *testing.T) {
 }
 
 func TestChangePassword_Mismatch(t *testing.T) {
-	svc := NewService(&mockRepository{})
+	svc := NewService(&mockRepository{}, nil)
 
 	err := svc.ChangePassword(context.Background(), "user-1", ChangePasswordRequest{
 		CurrentPassword: "current123",
@@ -419,7 +419,7 @@ func TestChangePassword_Mismatch(t *testing.T) {
 func TestChangePassword_WrongCurrentPassword(t *testing.T) {
 	hash, _ := security.HashPassword("correct-password")
 
-	svc := NewService(&mockRepository{passwordHash: hash})
+	svc := NewService(&mockRepository{passwordHash: hash}, nil)
 
 	err := svc.ChangePassword(context.Background(), "user-1", ChangePasswordRequest{
 		CurrentPassword: "wrong-password",
@@ -435,7 +435,7 @@ func TestChangePassword_SameAsOld(t *testing.T) {
 	password := "samepassword"
 	hash, _ := security.HashPassword(password)
 
-	svc := NewService(&mockRepository{passwordHash: hash})
+	svc := NewService(&mockRepository{passwordHash: hash}, nil)
 
 	err := svc.ChangePassword(context.Background(), "user-1", ChangePasswordRequest{
 		CurrentPassword: password,
@@ -448,7 +448,7 @@ func TestChangePassword_SameAsOld(t *testing.T) {
 }
 
 func TestChangePassword_DatabaseError(t *testing.T) {
-	svc := NewService(&mockRepository{passwordErr: errors.New("db error")})
+	svc := NewService(&mockRepository{passwordErr: errors.New("db error")}, nil)
 
 	err := svc.ChangePassword(context.Background(), "user-1", ChangePasswordRequest{
 		CurrentPassword: "current123",
@@ -466,7 +466,7 @@ func TestGetMyClasses_Success(t *testing.T) {
 	classes := []TeacherClass{
 		{ID: "c-1", Name: "X-IPA-1", Subject: "Matematika", Enrolled: 30, Capacity: 36},
 	}
-	svc := NewService(&mockRepository{teacherID: "t-1", classes: classes})
+	svc := NewService(&mockRepository{teacherID: "t-1", classes: classes}, nil)
 
 	result, err := svc.GetMyClasses(context.Background(), "user-1")
 	if err != nil {
@@ -478,10 +478,13 @@ func TestGetMyClasses_Success(t *testing.T) {
 	if result[0].Subject != "Matematika" {
 		t.Errorf("expected Subject=Matematika, got %s", result[0].Subject)
 	}
+	if result[0].TotalStudents != 30 {
+		t.Errorf("expected TotalStudents=30, got %d", result[0].TotalStudents)
+	}
 }
 
 func TestGetMyClasses_EmptyList(t *testing.T) {
-	svc := NewService(&mockRepository{teacherID: "t-1", classes: nil})
+	svc := NewService(&mockRepository{teacherID: "t-1", classes: nil}, nil)
 
 	result, err := svc.GetMyClasses(context.Background(), "user-1")
 	if err != nil {
@@ -496,7 +499,7 @@ func TestGetMyClasses_EmptyList(t *testing.T) {
 }
 
 func TestGetMyClasses_TeacherIDError(t *testing.T) {
-	svc := NewService(&mockRepository{teacherIDErr: errors.New("teacher not found")})
+	svc := NewService(&mockRepository{teacherIDErr: errors.New("teacher not found")}, nil)
 
 	_, err := svc.GetMyClasses(context.Background(), "user-1")
 	if err == nil {

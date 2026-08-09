@@ -18,6 +18,8 @@ func (r *repository) GetAnnouncementsByClassID(ctx context.Context, classID, cur
 			COUNT(*) OVER() AS total_count
 		FROM class_announcements a
 		JOIN users u ON a.author_user_id = u.id
+		LEFT JOIN teachers t ON t.user_id = u.id AND t.deleted_at IS NULL
+		LEFT JOIN students s ON s.user_id = u.id AND s.deleted_at IS NULL
 		WHERE a.class_id = ? AND a.deleted_at IS NULL
 		ORDER BY a.is_pinned DESC, a.created_at DESC
 		LIMIT ? OFFSET ?
@@ -35,12 +37,12 @@ func (r *repository) GetAnnouncementsByClassID(ctx context.Context, classID, cur
 
 	for rows.Next() {
 		var ann AnnouncementResponse
-		var authorID, authorName, authorRole string
+		var authorID, authorName, authorRole, authorPhoto string
 		var isPinned int
 		var createdAt time.Time
 
 		err := rows.Scan(
-			&ann.ID, &ann.ClassID, &authorID, &authorName, &authorRole,
+			&ann.ID, &ann.ClassID, &authorID, &authorName, &authorRole, &authorPhoto,
 			&ann.Content, &isPinned, &createdAt, &total,
 		)
 		if err != nil {
@@ -48,7 +50,7 @@ func (r *repository) GetAnnouncementsByClassID(ctx context.Context, classID, cur
 		}
 
 		ann.IsPinned = isPinned == 1
-		ann.Author = newAuthorDTO(authorID, authorName, authorRole)
+		ann.Author = newAuthorDTO(authorID, authorName, authorRole, authorPhoto)
 		ann.CreatedAt = createdAt
 		ann.Date = createdAt.Format("02 Jan 2006 15:04")
 		ann.Attachments = []AttachmentDTO{}
@@ -105,16 +107,18 @@ func (r *repository) GetAnnouncementByID(ctx context.Context, announcementID, cu
 		SELECT %s
 		FROM class_announcements a
 		JOIN users u ON a.author_user_id = u.id
+		LEFT JOIN teachers t ON t.user_id = u.id AND t.deleted_at IS NULL
+		LEFT JOIN students s ON s.user_id = u.id AND s.deleted_at IS NULL
 		WHERE a.id = ? AND a.deleted_at IS NULL
 	`, announcementSelectColumns)
 
 	var ann AnnouncementResponse
-	var authorID, authorName, authorRole string
+	var authorID, authorName, authorRole, authorPhoto string
 	var isPinned int
 	var createdAt time.Time
 
 	err := r.db.QueryRowContext(ctx, query, announcementID).Scan(
-		&ann.ID, &ann.ClassID, &authorID, &authorName, &authorRole,
+		&ann.ID, &ann.ClassID, &authorID, &authorName, &authorRole, &authorPhoto,
 		&ann.Content, &isPinned, &createdAt,
 	)
 	if err != nil {
@@ -125,7 +129,7 @@ func (r *repository) GetAnnouncementByID(ctx context.Context, announcementID, cu
 	}
 
 	ann.IsPinned = isPinned == 1
-	ann.Author = newAuthorDTO(authorID, authorName, authorRole)
+	ann.Author = newAuthorDTO(authorID, authorName, authorRole, authorPhoto)
 	ann.CreatedAt = createdAt
 	ann.Date = createdAt.Format("02 Jan 2006 15:04")
 
@@ -172,26 +176,56 @@ func (r *repository) CreateAnnouncement(ctx context.Context, classID, userID str
 
 	for _, att := range req.Attachments {
 		attID := uuid.New().String()
+		attType := att.Type
+		if attType == "" {
+			attType = "document"
+		}
+		if len(attType) > 50 {
+			attType = attType[:50]
+		}
+		attName := att.Name
+		if attName == "" {
+			attName = "File"
+		}
+		if len(attName) > 255 {
+			attName = attName[:255]
+		}
+		attFilePath := att.FilePath
+		if len(attFilePath) > 255 {
+			attFilePath = attFilePath[:255]
+		}
+		attSize := att.Size
+		if len(attSize) > 50 {
+			attSize = attSize[:50]
+		}
 		queryAtt := `
 			INSERT INTO announcement_attachments (id, announcement_id, type, name, url, file_path, size)
 			VALUES (?, ?, ?, ?, ?, ?, ?)
 		`
-		if _, err := tx.ExecContext(ctx, queryAtt, attID, annID, att.Type, att.Name, att.URL, att.FilePath, att.Size); err != nil {
+		if _, err := tx.ExecContext(ctx, queryAtt, attID, annID, attType, attName, att.URL, attFilePath, attSize); err != nil {
 			return nil, fmt.Errorf("gagal menyimpan lampiran: %w", err)
 		}
 	}
 
 	if req.Poll != nil && len(req.Poll.Options) >= 2 {
 		pollID := uuid.New().String()
+		pollQuestion := req.Poll.Question
+		if len(pollQuestion) > 255 {
+			pollQuestion = pollQuestion[:255]
+		}
 		queryPoll := `INSERT INTO announcement_polls (id, announcement_id, question) VALUES (?, ?, ?)`
-		if _, err := tx.ExecContext(ctx, queryPoll, pollID, annID, req.Poll.Question); err != nil {
+		if _, err := tx.ExecContext(ctx, queryPoll, pollID, annID, pollQuestion); err != nil {
 			return nil, fmt.Errorf("gagal menyimpan polling: %w", err)
 		}
 
 		for idx, optText := range req.Poll.Options {
 			optID := uuid.New().String()
+			cleanOptText := optText
+			if len(cleanOptText) > 255 {
+				cleanOptText = cleanOptText[:255]
+			}
 			queryOpt := `INSERT INTO announcement_poll_options (id, poll_id, option_text, option_order) VALUES (?, ?, ?, ?)`
-			if _, err := tx.ExecContext(ctx, queryOpt, optID, pollID, optText, idx+1); err != nil {
+			if _, err := tx.ExecContext(ctx, queryOpt, optID, pollID, cleanOptText, idx+1); err != nil {
 				return nil, fmt.Errorf("gagal menyimpan opsi polling: %w", err)
 			}
 		}
@@ -227,11 +261,33 @@ func (r *repository) UpdateAnnouncement(ctx context.Context, announcementID, cur
 
 	for _, att := range req.Attachments {
 		attID := uuid.New().String()
+		attType := att.Type
+		if attType == "" {
+			attType = "document"
+		}
+		if len(attType) > 50 {
+			attType = attType[:50]
+		}
+		attName := att.Name
+		if attName == "" {
+			attName = "File"
+		}
+		if len(attName) > 255 {
+			attName = attName[:255]
+		}
+		attFilePath := att.FilePath
+		if len(attFilePath) > 255 {
+			attFilePath = attFilePath[:255]
+		}
+		attSize := att.Size
+		if len(attSize) > 50 {
+			attSize = attSize[:50]
+		}
 		queryAtt := `
 			INSERT INTO announcement_attachments (id, announcement_id, type, name, url, file_path, size)
 			VALUES (?, ?, ?, ?, ?, ?, ?)
 		`
-		if _, err := tx.ExecContext(ctx, queryAtt, attID, announcementID, att.Type, att.Name, att.URL, att.FilePath, att.Size); err != nil {
+		if _, err := tx.ExecContext(ctx, queryAtt, attID, announcementID, attType, attName, att.URL, attFilePath, attSize); err != nil {
 			return nil, fmt.Errorf("gagal menyimpan lampiran baru: %w", err)
 		}
 	}
@@ -242,15 +298,23 @@ func (r *repository) UpdateAnnouncement(ctx context.Context, announcementID, cur
 
 	if req.Poll != nil && len(req.Poll.Options) >= 2 {
 		pollID := uuid.New().String()
+		pollQuestion := req.Poll.Question
+		if len(pollQuestion) > 255 {
+			pollQuestion = pollQuestion[:255]
+		}
 		queryPoll := `INSERT INTO announcement_polls (id, announcement_id, question) VALUES (?, ?, ?)`
-		if _, err := tx.ExecContext(ctx, queryPoll, pollID, announcementID, req.Poll.Question); err != nil {
+		if _, err := tx.ExecContext(ctx, queryPoll, pollID, announcementID, pollQuestion); err != nil {
 			return nil, fmt.Errorf("gagal menyimpan polling baru: %w", err)
 		}
 
 		for idx, optText := range req.Poll.Options {
 			optID := uuid.New().String()
+			cleanOptText := optText
+			if len(cleanOptText) > 255 {
+				cleanOptText = cleanOptText[:255]
+			}
 			queryOpt := `INSERT INTO announcement_poll_options (id, poll_id, option_text, option_order) VALUES (?, ?, ?, ?)`
-			if _, err := tx.ExecContext(ctx, queryOpt, optID, pollID, optText, idx+1); err != nil {
+			if _, err := tx.ExecContext(ctx, queryOpt, optID, pollID, cleanOptText, idx+1); err != nil {
 				return nil, fmt.Errorf("gagal menyimpan opsi polling baru: %w", err)
 			}
 		}
