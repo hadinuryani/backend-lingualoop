@@ -9,14 +9,17 @@ import (
 	"backend-lingualoop/internal/modules/academic_year"
 	"backend-lingualoop/internal/modules/announcement"
 	"backend-lingualoop/internal/modules/assignment"
+	"backend-lingualoop/internal/modules/attendance"
 	"backend-lingualoop/internal/modules/auth"
 	"backend-lingualoop/internal/modules/class"
 	"backend-lingualoop/internal/modules/dashboard"
 	"backend-lingualoop/internal/modules/major"
 	"backend-lingualoop/internal/modules/material"
 	"backend-lingualoop/internal/modules/gradebook"
+	"backend-lingualoop/internal/modules/notification"
 	"backend-lingualoop/internal/modules/question_bank"
 	"backend-lingualoop/internal/modules/student"
+	"backend-lingualoop/internal/modules/student_portal"
 	"backend-lingualoop/internal/modules/subject"
 	"backend-lingualoop/internal/modules/teacher"
 	"backend-lingualoop/internal/modules/region"
@@ -86,9 +89,31 @@ func SetupApp(db *sql.DB, isProduction bool) *gin.Engine {
 
 		teacher_portal.RegisterRoute(teacherProtected, db)
 
+		// Register Protected Teacher Attendance Management Routes
+		teacherAttendance := v1.Group("")
+		teacherAttendance.Use(middleware.RequireAuth(jwtManager, db))
+		teacherAttendance.Use(middleware.RequireRole("teacher", "admin"))
+		attendance.RegisterTeacherRoute(teacherAttendance, db)
+
+		// Register Protected Student Portal Routes
+		studentProtected := v1.Group("/student-portal")
+		studentProtected.Use(middleware.RequireAuth(jwtManager, db))
+		studentProtected.Use(middleware.RequireRole("student"))
+
+		student_portal.RegisterRoute(studentProtected, db)
+
+		// Register Student-specific Feature Routes (Attendance & Notifications)
+		studentFeatures := v1.Group("")
+		studentFeatures.Use(middleware.RequireAuth(jwtManager, db))
+		studentFeatures.Use(middleware.RequireRole("student"))
+		attendance.RegisterStudentRoute(studentFeatures, db)
+		notification.RegisterRoute(studentFeatures, db)
+
 		// Register Authenticated Routes (Shared for Teacher, Student & Admin)
 		authenticated := v1.Group("")
 		authenticated.Use(middleware.RequireAuth(jwtManager, db))
+		file.RegisterAuthenticatedRoute(authenticated, db, store)
+		class.RegisterAuthenticatedRoute(authenticated, db)
 		announcement.RegisterRoute(authenticated, db)
 		material.RegisterRoute(authenticated, db)
 		assignment.RegisterRoute(authenticated, db)
