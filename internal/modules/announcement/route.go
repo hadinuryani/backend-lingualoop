@@ -23,6 +23,7 @@ func RegisterRoute(router *gin.RouterGroup, db *sql.DB) {
 	// Comment Routes
 	router.GET("/announcements/:id/comments", handler.GetAnnouncementComments)
 	router.POST("/announcements/:id/comments", handler.AddComment)
+	router.PUT("/announcements/comments/:commentId", handler.UpdateComment)
 	router.DELETE("/announcements/comments/:commentId", handler.DeleteComment)
 
 	// Poll Vote Routes

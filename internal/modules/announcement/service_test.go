@@ -73,6 +73,9 @@ func (m *mockRepository) AddComment(ctx context.Context, announcementID, userID 
 func (m *mockRepository) DeleteComment(ctx context.Context, commentID string) error {
 	return m.deleteCommentErr
 }
+func (m *mockRepository) UpdateComment(ctx context.Context, commentID, content string) (*CommentDTO, error) {
+	return m.commentRes, nil
+}
 func (m *mockRepository) GetCommentByID(ctx context.Context, commentID string) (*CommentDTO, error) {
 	if m.getCommentErr != nil {
 		return nil, m.getCommentErr

@@ -131,6 +131,19 @@ func (r *repository) GetPaginatedCommentsByAnnouncementID(ctx context.Context, a
 	return list, total, nil
 }
 
+func (r *repository) UpdateComment(ctx context.Context, commentID, content string) (*CommentDTO, error) {
+	query := `UPDATE announcement_comments SET content = ?, updated_at = NOW() WHERE id = ? AND deleted_at IS NULL`
+	res, err := r.db.ExecContext(ctx, query, content, commentID)
+	if err != nil {
+		return nil, fmt.Errorf("gagal memperbarui komentar: %w", err)
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return nil, ErrCommentNotFound
+	}
+	return r.GetCommentByID(ctx, commentID)
+}
+
 func (r *repository) DeleteComment(ctx context.Context, commentID string) error {
 	query := `UPDATE announcement_comments SET deleted_at = NOW() WHERE id = ? AND deleted_at IS NULL`
 	res, err := r.db.ExecContext(ctx, query, commentID)

@@ -14,6 +14,7 @@ type Service interface {
 
 	AddComment(ctx context.Context, announcementID, userID string, userRole UserRole, req CreateCommentRequest) (*CommentDTO, error)
 	GetAnnouncementComments(ctx context.Context, announcementID, userID string, userRole UserRole, page, limit int) (*PaginatedCommentsResponse, error)
+	UpdateComment(ctx context.Context, commentID, userID string, userRole UserRole, content string) (*CommentDTO, error)
 	DeleteComment(ctx context.Context, commentID, userID string, userRole UserRole) error
 
 	VotePoll(ctx context.Context, pollID, optionID, userID string, userRole UserRole) error
@@ -260,6 +261,24 @@ func (s *service) DeleteComment(ctx context.Context, commentID, userID string, u
 	}
 
 	return ErrCommentForbidden
+}
+
+func (s *service) UpdateComment(ctx context.Context, commentID, userID string, userRole UserRole, content string) (*CommentDTO, error) {
+	cleanContent := strings.TrimSpace(content)
+	if cleanContent == "" {
+		return nil, ErrInvalidAnnouncementContent
+	}
+
+	comment, err := s.repo.GetCommentByID(ctx, commentID)
+	if err != nil {
+		return nil, err
+	}
+
+	if userRole != RoleAdmin && comment.Author.ID != userID {
+		return nil, ErrCommentForbidden
+	}
+
+	return s.repo.UpdateComment(ctx, commentID, cleanContent)
 }
 
 func (s *service) VotePoll(ctx context.Context, pollID, optionID, userID string, userRole UserRole) error {

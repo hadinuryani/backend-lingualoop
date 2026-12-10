@@ -18,6 +18,7 @@ type Repository interface {
 	
 	// Comments
 	AddComment(ctx context.Context, announcementID, userID string, req CreateCommentRequest) (*CommentDTO, error)
+	UpdateComment(ctx context.Context, commentID, content string) (*CommentDTO, error)
 	DeleteComment(ctx context.Context, commentID string) error
 	GetCommentByID(ctx context.Context, commentID string) (*CommentDTO, error)
 	GetPaginatedCommentsByAnnouncementID(ctx context.Context, announcementID string, pagination Pagination) ([]CommentDTO, int, error)

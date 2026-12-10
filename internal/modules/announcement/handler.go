@@ -302,6 +302,29 @@ func (h *Handler) DeleteComment(c *gin.Context) {
 	response.Success(c, http.StatusOK, "Komentar berhasil dihapus", nil)
 }
 
+func (h *Handler) UpdateComment(c *gin.Context) {
+	commentID := c.Param("commentId")
+	userID := c.GetString(middleware.CtxUserID)
+	userRole := UserRole(c.GetString(middleware.CtxRole))
+
+	var req CreateCommentRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, "Format input tidak valid", nil)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+
+	updated, err := h.service.UpdateComment(ctx, commentID, userID, userRole, req.Content)
+	if err != nil {
+		handleError(c, err)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Komentar berhasil diperbarui", updated)
+}
+
 // VotePoll memberikan suara / vote pada polling pengumuman
 // @Summary      Vote on poll
 // @Description  Submit vote for a poll option in an announcement
