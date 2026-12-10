@@ -16,3 +16,14 @@ func RegisterRoute(router *gin.RouterGroup, db *sql.DB, store storage.Storage) {
 		fileRoute.POST("/upload-image", handler.UploadImage)
 	}
 }
+
+func RegisterAuthenticatedRoute(router *gin.RouterGroup, db *sql.DB, store storage.Storage) {
+	repo := NewRepository(db)
+	service := NewService(repo, store)
+	handler := NewHandler(service)
+
+	fileRoute := router.Group("/files")
+	{
+		fileRoute.POST("/upload", handler.UploadFile)
+	}
+}
