@@ -41,3 +41,64 @@ type ClassResponse struct {
 	CreatedAt         time.Time `json:"created_at"`
 	UpdatedAt         time.Time `json:"updated_at"`
 }
+
+type AddClassStudentRequest struct {
+	StudentID      string `json:"student_id" binding:"required"`
+	AcademicYearID string `json:"academic_year_id"`
+}
+
+type ClassStudentResponse struct {
+	ID             string    `json:"id"`
+	StudentID      string    `json:"student_id"`
+	ClassID        string    `json:"class_id"`
+	AcademicYearID string    `json:"academic_year_id"`
+	IsActive       bool      `json:"is_active"`
+	NIS            string    `json:"nis"`
+	StudentName    string    `json:"student_name"`
+	FullName       string    `json:"full_name"`
+	Gender         string    `json:"gender"`
+	Photo          string    `json:"photo,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+type ImportClassStudentsRow struct {
+	NIS     string `json:"nis"`
+	Name    string `json:"name"`
+	Kelas   string `json:"kelas"`
+	Jurusan string `json:"jurusan"`
+}
+
+type ImportClassStudentsRequest struct {
+	AcademicYearID string                   `json:"academic_year_id"`
+	Rows           []ImportClassStudentsRow `json:"rows" binding:"required,min=1"`
+}
+
+type ImportClassStudentsResponse struct {
+	ClassID        string                 `json:"class_id"`
+	ClassName      string                 `json:"class_name"`
+	AcademicYearID string                 `json:"academic_year_id"`
+	Summary        map[string]int         `json:"summary"`
+	Details        map[string]interface{} `json:"details"`
+}
+
+type AddTeacherSubjectRequest struct {
+	TeacherID      string `json:"teacher_id" binding:"required"`
+	SubjectID      string `json:"subject_id" binding:"required"`
+	AcademicYearID string `json:"academic_year_id"`
+	Classroom      string `json:"classroom"`
+	Status         string `json:"status"`
+}
+
+type ClassTeacherSubjectResponse struct {
+	ID             string    `json:"id"`
+	TeacherID      string    `json:"teacher_id"`
+	SubjectID      string    `json:"subject_id"`
+	ClassID        string    `json:"class_id"`
+	AcademicYearID string    `json:"academic_year_id"`
+	Classroom      string    `json:"classroom,omitempty"`
+	Status         string    `json:"status"`
+	TeacherName    string    `json:"teacher_name,omitempty"`
+	SubjectName    string    `json:"subject_name,omitempty"`
+	SubjectCode    string    `json:"subject_code,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+}

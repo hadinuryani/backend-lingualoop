@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"backend-lingualoop/internal/middleware"
 	"backend-lingualoop/pkg/response"
 	"github.com/gin-gonic/gin"
 )
@@ -222,4 +223,160 @@ func (h *Handler) Delete(c *gin.Context) {
 	}
 
 	response.Success(c, http.StatusOK, "Berhasil menghapus data kelas", nil)
+}
+
+func (h *Handler) GetStudentCounts(c *gin.Context) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+
+	counts, err := h.service.GetStudentCounts(ctx)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, err.Error(), nil)
+		return
+	}
+	response.Success(c, http.StatusOK, "Berhasil mengambil jumlah siswa per kelas", counts)
+}
+
+func (h *Handler) GetStudentsInClass(c *gin.Context) {
+	classID := c.Param("id")
+	userID := c.GetString(middleware.CtxUserID)
+	userRole := c.GetString(middleware.CtxRole)
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+
+	students, err := h.service.GetStudentsInClass(ctx, classID, userID, userRole)
+	if err != nil {
+		statusCode := http.StatusInternalServerError
+		if errors.Is(err, ErrUnauthorizedAccess) {
+			statusCode = http.StatusForbidden
+		}
+		response.Error(c, statusCode, err.Error(), nil)
+		return
+	}
+	response.Success(c, http.StatusOK, "Berhasil mengambil daftar siswa kelas", students)
+}
+
+func (h *Handler) AddStudentToClass(c *gin.Context) {
+	classID := c.Param("id")
+	var req AddClassStudentRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+
+	res, err := h.service.AddStudentToClass(ctx, classID, req)
+	if err != nil {
+		statusCode := http.StatusInternalServerError
+		if errors.Is(err, ErrClassNotFound) || errors.Is(err, ErrStudentNotFound) {
+			statusCode = http.StatusNotFound
+		}
+		response.Error(c, statusCode, err.Error(), nil)
+		return
+	}
+	response.Success(c, http.StatusCreated, "Berhasil menambahkan siswa ke kelas", res)
+}
+
+func (h *Handler) RemoveStudentFromClass(c *gin.Context) {
+	classID := c.Param("id")
+	studentID := c.Param("studentId")
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+
+	if err := h.service.RemoveStudentFromClass(ctx, classID, studentID); err != nil {
+		statusCode := http.StatusInternalServerError
+		if errors.Is(err, ErrStudentNotFound) {
+			statusCode = http.StatusNotFound
+		}
+		response.Error(c, statusCode, err.Error(), nil)
+		return
+	}
+	response.Success(c, http.StatusOK, "Berhasil mengeluarkan siswa dari kelas", nil)
+}
+
+func (h *Handler) ImportStudentsByNIS(c *gin.Context) {
+	classID := c.Param("id")
+	var req ImportClassStudentsRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
+	defer cancel()
+
+	res, err := h.service.ImportStudentsByNIS(ctx, classID, req)
+	if err != nil {
+		statusCode := http.StatusInternalServerError
+		if errors.Is(err, ErrClassNotFound) {
+			statusCode = http.StatusNotFound
+		}
+		response.Error(c, statusCode, err.Error(), nil)
+		return
+	}
+	response.Success(c, http.StatusOK, "Impor siswa selesai diproses", res)
+}
+
+func (h *Handler) GetTeacherSubjectsInClass(c *gin.Context) {
+	classID := c.Param("id")
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+
+	list, err := h.service.GetTeacherSubjectsInClass(ctx, classID)
+	if err != nil {
+		statusCode := http.StatusInternalServerError
+		if errors.Is(err, ErrClassNotFound) {
+			statusCode = http.StatusNotFound
+		}
+		response.Error(c, statusCode, err.Error(), nil)
+		return
+	}
+	response.Success(c, http.StatusOK, "Berhasil mengambil daftar guru dan mata pelajaran kelas", list)
+}
+
+func (h *Handler) AddTeacherSubjectToClass(c *gin.Context) {
+	classID := c.Param("id")
+	var req AddTeacherSubjectRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+
+	res, err := h.service.AddTeacherSubjectToClass(ctx, classID, req)
+	if err != nil {
+		statusCode := http.StatusInternalServerError
+		if errors.Is(err, ErrClassNotFound) {
+			statusCode = http.StatusNotFound
+		} else if errors.Is(err, ErrTeacherSubjectConflict) {
+			statusCode = http.StatusConflict
+		}
+		response.Error(c, statusCode, err.Error(), nil)
+		return
+	}
+	response.Success(c, http.StatusCreated, "Berhasil menugaskan guru dan mata pelajaran ke kelas", res)
+}
+
+func (h *Handler) RemoveTeacherSubjectFromClass(c *gin.Context) {
+	classID := c.Param("id")
+	assignmentID := c.Param("assignmentId")
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+
+	if err := h.service.RemoveTeacherSubjectFromClass(ctx, classID, assignmentID); err != nil {
+		statusCode := http.StatusInternalServerError
+		if errors.Is(err, ErrClassNotFound) {
+			statusCode = http.StatusNotFound
+		}
+		response.Error(c, statusCode, err.Error(), nil)
+		return
+	}
+	response.Success(c, http.StatusOK, "Berhasil menghapus penugasan guru mata pelajaran", nil)
 }

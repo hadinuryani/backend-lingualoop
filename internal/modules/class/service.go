@@ -17,6 +17,15 @@ type Service interface {
 	CreateBatch(ctx context.Context, req ClassBatchRequest) ([]*ClassResponse, error)
 	Update(ctx context.Context, id string, req ClassUpdateRequest) (*ClassResponse, error)
 	Delete(ctx context.Context, id string) error
+
+	GetStudentCounts(ctx context.Context) (map[string]int, error)
+	GetStudentsInClass(ctx context.Context, classID, userID, userRole string) ([]*ClassStudentResponse, error)
+	AddStudentToClass(ctx context.Context, classID string, req AddClassStudentRequest) (*ClassStudentResponse, error)
+	RemoveStudentFromClass(ctx context.Context, classID, studentID string) error
+	ImportStudentsByNIS(ctx context.Context, classID string, req ImportClassStudentsRequest) (*ImportClassStudentsResponse, error)
+	GetTeacherSubjectsInClass(ctx context.Context, classID string) ([]*ClassTeacherSubjectResponse, error)
+	AddTeacherSubjectToClass(ctx context.Context, classID string, req AddTeacherSubjectRequest) (*ClassTeacherSubjectResponse, error)
+	RemoveTeacherSubjectFromClass(ctx context.Context, classID, assignmentID string) error
 }
 
 type service struct {
@@ -237,6 +246,144 @@ func (s *service) Delete(ctx context.Context, id string) error {
 			return ErrClassNotFound
 		}
 		slog.Error("Failed to delete class", "error", err)
+		return ErrSystemFail
+	}
+	return nil
+}
+
+func (s *service) GetStudentCounts(ctx context.Context) (map[string]int, error) {
+	counts, err := s.repo.GetStudentCounts(ctx)
+	if err != nil {
+		slog.Error("Failed to get student counts", "error", err)
+		return nil, ErrSystemFail
+	}
+	return counts, nil
+}
+
+func (s *service) GetStudentsInClass(ctx context.Context, classID, userID, userRole string) ([]*ClassStudentResponse, error) {
+	hasAccess, err := s.repo.CheckClassReadAccess(ctx, userID, userRole, classID)
+	if err != nil {
+		slog.Error("Failed to check class read access", "error", err)
+		return nil, ErrSystemFail
+	}
+	if !hasAccess {
+		return nil, ErrUnauthorizedAccess
+	}
+
+	students, err := s.repo.GetStudentsInClass(ctx, classID)
+	if err != nil {
+		slog.Error("Failed to get students in class", "error", err, "class_id", classID)
+		return nil, ErrSystemFail
+	}
+	return students, nil
+}
+
+func (s *service) AddStudentToClass(ctx context.Context, classID string, req AddClassStudentRequest) (*ClassStudentResponse, error) {
+	cls, err := s.repo.FindByID(ctx, classID)
+	if err != nil {
+		if errors.Is(err, ErrClassNotFound) {
+			return nil, ErrClassNotFound
+		}
+		slog.Error("Failed to find class", "error", err)
+		return nil, ErrSystemFail
+	}
+
+	academicYearID := req.AcademicYearID
+	if academicYearID == "" {
+		academicYearID = cls.AcademicYearID
+	}
+
+	res, err := s.repo.AddStudentToClass(ctx, classID, req.StudentID, academicYearID)
+	if err != nil {
+		if errors.Is(err, ErrStudentNotFound) {
+			return nil, ErrStudentNotFound
+		}
+		slog.Error("Failed to add student to class", "error", err)
+		return nil, ErrSystemFail
+	}
+	return res, nil
+}
+
+func (s *service) RemoveStudentFromClass(ctx context.Context, classID, studentID string) error {
+	if err := s.repo.RemoveStudentFromClass(ctx, classID, studentID); err != nil {
+		if errors.Is(err, ErrStudentNotFound) {
+			return ErrStudentNotFound
+		}
+		slog.Error("Failed to remove student from class", "error", err)
+		return ErrSystemFail
+	}
+	return nil
+}
+
+func (s *service) ImportStudentsByNIS(ctx context.Context, classID string, req ImportClassStudentsRequest) (*ImportClassStudentsResponse, error) {
+	cls, err := s.repo.FindByID(ctx, classID)
+	if err != nil {
+		if errors.Is(err, ErrClassNotFound) {
+			return nil, ErrClassNotFound
+		}
+		return nil, ErrSystemFail
+	}
+
+	academicYearID := req.AcademicYearID
+	if academicYearID == "" {
+		academicYearID = cls.AcademicYearID
+	}
+
+	res, err := s.repo.ImportStudentsByNIS(ctx, classID, academicYearID, req.Rows)
+	if err != nil {
+		if errors.Is(err, ErrClassNotFound) {
+			return nil, ErrClassNotFound
+		}
+		slog.Error("Failed to import students by NIS", "error", err)
+		return nil, ErrSystemFail
+	}
+	return res, nil
+}
+
+func (s *service) GetTeacherSubjectsInClass(ctx context.Context, classID string) ([]*ClassTeacherSubjectResponse, error) {
+	if _, err := s.repo.FindByID(ctx, classID); err != nil {
+		if errors.Is(err, ErrClassNotFound) {
+			return nil, ErrClassNotFound
+		}
+		return nil, ErrSystemFail
+	}
+	list, err := s.repo.GetTeacherSubjectsInClass(ctx, classID)
+	if err != nil {
+		slog.Error("Failed to get teacher subjects in class", "error", err)
+		return nil, ErrSystemFail
+	}
+	return list, nil
+}
+
+func (s *service) AddTeacherSubjectToClass(ctx context.Context, classID string, req AddTeacherSubjectRequest) (*ClassTeacherSubjectResponse, error) {
+	cls, err := s.repo.FindByID(ctx, classID)
+	if err != nil {
+		if errors.Is(err, ErrClassNotFound) {
+			return nil, ErrClassNotFound
+		}
+		return nil, ErrSystemFail
+	}
+	if req.AcademicYearID == "" {
+		req.AcademicYearID = cls.AcademicYearID
+	}
+
+	res, err := s.repo.AddTeacherSubjectToClass(ctx, classID, req)
+	if err != nil {
+		if errors.Is(err, ErrTeacherSubjectConflict) {
+			return nil, ErrTeacherSubjectConflict
+		}
+		slog.Error("Failed to add teacher subject to class", "error", err)
+		return nil, ErrSystemFail
+	}
+	return res, nil
+}
+
+func (s *service) RemoveTeacherSubjectFromClass(ctx context.Context, classID, assignmentID string) error {
+	if err := s.repo.RemoveTeacherSubjectFromClass(ctx, classID, assignmentID); err != nil {
+		if errors.Is(err, ErrClassNotFound) {
+			return ErrClassNotFound
+		}
+		slog.Error("Failed to remove teacher subject from class", "error", err)
 		return ErrSystemFail
 	}
 	return nil
