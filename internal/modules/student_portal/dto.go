@@ -1,0 +1,195 @@
+package student_portal
+
+import "time"
+
+const (
+	StatusUpcoming = "Mendatang"
+	StatusRunning  = "Sedang Berlangsung"
+	StatusFinished = "Selesai"
+)
+
+// ==================== FITUR 1: PROFIL & PASSWORD ====================
+
+type StudentProfileDTO struct {
+	ID            string  `json:"id"`
+	UserID        string  `json:"user_id"`
+	Photo         *string `json:"photo"`
+	NIS           string  `json:"nis"`
+	FullName      string  `json:"full_name"`
+	Gender        string  `json:"gender"`
+	BirthPlace    string  `json:"birth_place"`
+	BirthDate     string  `json:"birth_date"`
+	Phone         string  `json:"phone"`
+	AddressRegion string  `json:"address_region"`
+	AddressDetail string  `json:"address_detail"`
+	Status        string  `json:"status"`
+	Email         string  `json:"email"`
+	Username      string  `json:"username"`
+	ClassName     string  `json:"class_name"`
+	MajorName     string  `json:"major_name"`
+}
+
+type UpdateStudentProfileRequest struct {
+	Photo         *string `json:"photo"`
+	Phone         string  `json:"phone"`
+	AddressRegion string  `json:"address_region"`
+	AddressDetail string  `json:"address_detail"`
+}
+
+type ChangePasswordRequest struct {
+	CurrentPassword string `json:"current_password" binding:"required"`
+	NewPassword     string `json:"new_password" binding:"required"`
+	ConfirmPassword string `json:"confirm_password" binding:"required"`
+}
+
+// ==================== FITUR 2: BERANDA / DASHBOARD ====================
+
+type DashboardStatsDTO struct {
+	TotalSubjects  int `json:"totalSubjects"`
+	PendingTasks   int `json:"pendingTasks"`
+	AttendanceRate int `json:"attendanceRate"`
+}
+
+type DashboardTaskDTO struct {
+	ID           string     `json:"id"`
+	Title        string     `json:"title"`
+	Subject      string     `json:"subject"`
+	TypeLabel    string     `json:"typeLabel"`
+	DeadlineText string     `json:"deadlineText"`
+	DeadlineAt   *time.Time `json:"deadlineAt,omitempty"`
+	IsUrgent     bool       `json:"isUrgent"`
+}
+
+type DashboardAnnouncementDTO struct {
+	ID          string `json:"id"`
+	TeacherName string `json:"teacherName"`
+	SubjectName string `json:"subjectName"`
+	DateLabel   string `json:"dateLabel"`
+	Content     string `json:"content"`
+}
+
+type StudentDashboardResponse struct {
+	StudentName         string                     `json:"studentName"`
+	ClassName           string                     `json:"className"`
+	Stats               DashboardStatsDTO          `json:"stats"`
+	TodaySchedule       []ScheduleSlotDTO          `json:"todaySchedule"`
+	UpcomingTasks       []DashboardTaskDTO         `json:"upcomingTasks"`
+	RecentAnnouncements []DashboardAnnouncementDTO `json:"recentAnnouncements"`
+}
+
+// ==================== FITUR 3: JADWAL PELAJARAN ====================
+
+type ScheduleSlotDTO struct {
+	ID          string `json:"id"`
+	Day         string `json:"day"`
+	Period      int    `json:"period"`
+	TimeRange   string `json:"timeRange"`
+	Subject     string `json:"subject"`
+	TeacherName string `json:"teacherName"`
+	Room        string `json:"room"`
+	IsOngoing   bool   `json:"isOngoing"`
+	Status      string `json:"status"`
+}
+
+type StudentScheduleResponse struct {
+	ClassName      string                        `json:"className"`
+	AcademicYear   string                        `json:"academicYear"`
+	TodaySchedule  []ScheduleSlotDTO             `json:"todaySchedule"`
+	WeeklySchedule map[string][]ScheduleSlotDTO  `json:"weeklySchedule"`
+}
+
+// ==================== FITUR 4: KELAS & MAPEL ====================
+
+type StudentSubjectClassDTO struct {
+	ID                string `json:"id"`
+	ClassID           string `json:"classId"`
+	SubjectID         string `json:"subjectId"`
+	Code              string `json:"code"`
+	SubjectName       string `json:"subjectName"`
+	TeacherName       string `json:"teacherName"`
+	ClassName         string `json:"className"`
+	Room              string `json:"room"`
+	ScheduleDay       string `json:"scheduleDay"`
+	ScheduleTime      string `json:"scheduleTime"`
+	ActiveTasksCount  int    `json:"activeTasksCount"`
+	UnreadMaterials   int    `json:"unreadMaterials"`
+	HomeroomTeacher   string `json:"homeroomTeacher,omitempty"`
+}
+
+type StudentClassesResponse struct {
+	ClassName string                   `json:"className"`
+	MajorName string                   `json:"majorName"`
+	Items     []StudentSubjectClassDTO `json:"items"`
+}
+
+// ==================== FITUR 5: NILAI & RAPOR ====================
+
+type GradeAssessmentDTO struct {
+	ID          string   `json:"id"`
+	Title       string   `json:"title"`
+	Category    string   `json:"category"`
+	Date        string   `json:"date"`
+	Score       float64  `json:"score"`
+	MaxScore    int      `json:"maxScore"`
+	TeacherNote string   `json:"teacherNote,omitempty"`
+}
+
+type SubjectGradeSummaryDTO struct {
+	SubjectID    string               `json:"subjectId"`
+	SubjectCode  string               `json:"subjectCode"`
+	SubjectName  string               `json:"subjectName"`
+	TeacherName  string               `json:"teacherName"`
+	KKM          int                  `json:"kkm"`
+	TugasAvg     float64              `json:"tugasAvg"`
+	KuisAvg      float64              `json:"kuisAvg"`
+	UTSScore     *float64             `json:"utsScore,omitempty"`
+	UASScore     *float64             `json:"uasScore,omitempty"`
+	AverageScore float64              `json:"averageScore"`
+	Predicate    string               `json:"predicate"`
+	IsAboveKKM   bool                 `json:"isAboveKkm"`
+	Assessments  []GradeAssessmentDTO `json:"assessments"`
+}
+
+type StudentGradesResponse struct {
+	AcademicYear   string                   `json:"academicYear"`
+	Semester       string                   `json:"semester"`
+	KKM            int                      `json:"kkm"`
+	OverallAverage float64                  `json:"overallAverage"`
+	Predicate      string                   `json:"predicate"`
+	PassedCount    int                      `json:"passedCount"`
+	TugasOverall   float64                  `json:"tugasOverall"`
+	UTSOverall     float64                  `json:"utsOverall"`
+	Subjects       []SubjectGradeSummaryDTO `json:"subjects"`
+}
+
+type ReportCardAttendanceDTO struct {
+	Hadir int `json:"hadir"`
+	Izin  int `json:"izin"`
+	Sakit int `json:"sakit"`
+	Alpha int `json:"alpha"`
+}
+
+type ReportCardSubjectDTO struct {
+	SubjectCode string  `json:"subjectCode"`
+	SubjectName string  `json:"subjectName"`
+	KKM         int     `json:"kkm"`
+	FinalScore  float64 `json:"finalScore"`
+	Predicate   string  `json:"predicate"`
+	IsPassing   bool    `json:"isPassing"`
+	Description string  `json:"description,omitempty"`
+}
+
+type StudentReportCardResponse struct {
+	StudentName     string                    `json:"studentName"`
+	NIS             string                    `json:"nis"`
+	ClassName       string                    `json:"className"`
+	MajorName       string                    `json:"majorName"`
+	AcademicYear    string                    `json:"academicYear"`
+	Semester        string                    `json:"semester"`
+	HomeroomTeacher string                    `json:"homeroomTeacher"`
+	HomeroomNote    string                    `json:"homeroomNote"`
+	OverallAverage  float64                   `json:"overallAverage"`
+	OverallGrade    string                    `json:"overallGrade"`
+	Attendance      ReportCardAttendanceDTO   `json:"attendance"`
+	Subjects        []ReportCardSubjectDTO    `json:"subjects"`
+}
