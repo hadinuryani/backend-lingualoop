@@ -15,6 +15,7 @@ type Repository interface {
 	GetTeacherIDByUserID(ctx context.Context, userID string) (string, error)
 	GetTopics(ctx context.Context, teacherID string) ([]TopicDTO, error)
 	CreateTopic(ctx context.Context, teacherID, name string) (*TopicDTO, error)
+	UpdateTopic(ctx context.Context, teacherID, topicID, name string) (*TopicDTO, error)
 	DeleteTopic(ctx context.Context, teacherID, topicID string) error
 
 	GetQuestions(ctx context.Context, teacherID string, topicName, questionType, searchQuery string) ([]QuestionDTO, error)
@@ -135,6 +136,41 @@ func (r *repository) CreateTopic(ctx context.Context, teacherID, name string) (*
 		ID:             id,
 		Name:           trimmed,
 		QuestionsCount: 0,
+	}, nil
+}
+
+func (r *repository) UpdateTopic(ctx context.Context, teacherID, topicID, name string) (*TopicDTO, error) {
+	trimmed := strings.TrimSpace(name)
+
+	var currentName string
+	err := r.db.QueryRowContext(ctx, `SELECT name FROM question_bank_topics WHERE id = ? AND teacher_id = ? AND deleted_at IS NULL LIMIT 1`, topicID, teacherID).Scan(&currentName)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrTopicNotFound
+		}
+		return nil, fmt.Errorf("gagal verifikasi topik bank soal: %w", err)
+	}
+
+	var dup int
+	err = r.db.QueryRowContext(ctx, `SELECT 1 FROM question_bank_topics WHERE teacher_id = ? AND LOWER(name) = LOWER(?) AND id <> ? AND deleted_at IS NULL LIMIT 1`, teacherID, trimmed, topicID).Scan(&dup)
+	if err == nil && dup == 1 {
+		return nil, ErrTopicAlreadyExists
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("gagal memeriksa duplikasi nama topik: %w", err)
+	}
+
+	if _, err := r.db.ExecContext(ctx, `UPDATE question_bank_topics SET name = ?, updated_at = NOW() WHERE id = ? AND teacher_id = ? AND deleted_at IS NULL`, trimmed, topicID, teacherID); err != nil {
+		return nil, fmt.Errorf("gagal memperbarui topik bank soal: %w", err)
+	}
+
+	var count int
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM question_bank_items WHERE topic_id = ? AND teacher_id = ? AND deleted_at IS NULL`, topicID, teacherID).Scan(&count)
+
+	return &TopicDTO{
+		ID:             topicID,
+		Name:           trimmed,
+		QuestionsCount: count,
 	}, nil
 }
 

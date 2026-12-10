@@ -8,6 +8,7 @@ import (
 type Service interface {
 	GetBankSoalData(ctx context.Context, userID string, userRole UserRole, topicFilter, typeFilter, searchQuery string) (*QuestionBankListResponse, error)
 	CreateTopic(ctx context.Context, userID string, userRole UserRole, req CreateTopicRequest) (*TopicDTO, error)
+	UpdateTopic(ctx context.Context, userID string, userRole UserRole, topicID string, req CreateTopicRequest) (*TopicDTO, error)
 	DeleteTopic(ctx context.Context, userID string, userRole UserRole, topicID string) error
 
 	CreateQuestion(ctx context.Context, userID string, userRole UserRole, req CreateQuestionRequest) (*QuestionDTO, error)
@@ -72,6 +73,23 @@ func (s *service) CreateTopic(ctx context.Context, userID string, userRole UserR
 	}
 
 	return s.repo.CreateTopic(ctx, teacherID, req.Name)
+}
+
+func (s *service) UpdateTopic(ctx context.Context, userID string, userRole UserRole, topicID string, req CreateTopicRequest) (*TopicDTO, error) {
+	if userRole != RoleTeacher && userRole != RoleAdmin {
+		return nil, ErrUnauthorizedAccess
+	}
+
+	if strings.TrimSpace(req.Name) == "" {
+		return nil, ErrInvalidQuestionData
+	}
+
+	teacherID, err := s.repo.GetTeacherIDByUserID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.repo.UpdateTopic(ctx, teacherID, topicID, req.Name)
 }
 
 func (s *service) DeleteTopic(ctx context.Context, userID string, userRole UserRole, topicID string) error {

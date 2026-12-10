@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"backend-lingualoop/internal/middleware"
 	"backend-lingualoop/pkg/response"
 	"github.com/gin-gonic/gin"
 )
@@ -19,8 +20,8 @@ func NewHandler(service Service) *Handler {
 
 func (h *Handler) GetBankSoalData(c *gin.Context) {
 	ctx := c.Request.Context()
-	userID := c.GetString("user_id")
-	userRole := UserRole(c.GetString("user_role"))
+	userID := c.GetString(middleware.CtxUserID)
+	userRole := UserRole(c.GetString(middleware.CtxRole))
 
 	topicFilter := c.Query("topic")
 	typeFilter := c.Query("type")
@@ -37,8 +38,8 @@ func (h *Handler) GetBankSoalData(c *gin.Context) {
 
 func (h *Handler) CreateTopic(c *gin.Context) {
 	ctx := c.Request.Context()
-	userID := c.GetString("user_id")
-	userRole := UserRole(c.GetString("user_role"))
+	userID := c.GetString(middleware.CtxUserID)
+	userRole := UserRole(c.GetString(middleware.CtxRole))
 
 	var req CreateTopicRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -55,10 +56,31 @@ func (h *Handler) CreateTopic(c *gin.Context) {
 	response.Success(c, http.StatusCreated, "Topik berhasil ditambahkan", res)
 }
 
+func (h *Handler) UpdateTopic(c *gin.Context) {
+	ctx := c.Request.Context()
+	userID := c.GetString(middleware.CtxUserID)
+	userRole := UserRole(c.GetString(middleware.CtxRole))
+	topicID := c.Param("id")
+
+	var req CreateTopicRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, "Format request topik tidak valid", nil)
+		return
+	}
+
+	res, err := h.service.UpdateTopic(ctx, userID, userRole, topicID, req)
+	if err != nil {
+		h.handleError(c, err)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Topik berhasil diperbarui", res)
+}
+
 func (h *Handler) DeleteTopic(c *gin.Context) {
 	ctx := c.Request.Context()
-	userID := c.GetString("user_id")
-	userRole := UserRole(c.GetString("user_role"))
+	userID := c.GetString(middleware.CtxUserID)
+	userRole := UserRole(c.GetString(middleware.CtxRole))
 	topicID := c.Param("id")
 
 	if err := h.service.DeleteTopic(ctx, userID, userRole, topicID); err != nil {
@@ -71,8 +93,8 @@ func (h *Handler) DeleteTopic(c *gin.Context) {
 
 func (h *Handler) CreateQuestion(c *gin.Context) {
 	ctx := c.Request.Context()
-	userID := c.GetString("user_id")
-	userRole := UserRole(c.GetString("user_role"))
+	userID := c.GetString(middleware.CtxUserID)
+	userRole := UserRole(c.GetString(middleware.CtxRole))
 
 	var req CreateQuestionRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -91,8 +113,8 @@ func (h *Handler) CreateQuestion(c *gin.Context) {
 
 func (h *Handler) UpdateQuestion(c *gin.Context) {
 	ctx := c.Request.Context()
-	userID := c.GetString("user_id")
-	userRole := UserRole(c.GetString("user_role"))
+	userID := c.GetString(middleware.CtxUserID)
+	userRole := UserRole(c.GetString(middleware.CtxRole))
 	questionID := c.Param("id")
 
 	var req UpdateQuestionRequest
@@ -112,8 +134,8 @@ func (h *Handler) UpdateQuestion(c *gin.Context) {
 
 func (h *Handler) DeleteQuestion(c *gin.Context) {
 	ctx := c.Request.Context()
-	userID := c.GetString("user_id")
-	userRole := UserRole(c.GetString("user_role"))
+	userID := c.GetString(middleware.CtxUserID)
+	userRole := UserRole(c.GetString(middleware.CtxRole))
 	questionID := c.Param("id")
 
 	if err := h.service.DeleteQuestion(ctx, userID, userRole, questionID); err != nil {
