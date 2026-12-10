@@ -18,7 +18,16 @@ type Repository interface {
 
 	CreateAssignment(ctx context.Context, classID, userID string, req CreateAssignmentRequest) (*AssignmentResponse, error)
 	UpdateAssignment(ctx context.Context, assignmentID, userID string, userRole UserRole, req UpdateAssignmentRequest) (*AssignmentResponse, error)
+	UpdateAssignmentStatus(ctx context.Context, assignmentID, userID string, userRole UserRole, status string) (*AssignmentResponse, error)
 	DeleteAssignment(ctx context.Context, assignmentID, userID string, userRole UserRole) error
+
+	GetAssignmentClassID(ctx context.Context, assignmentID string) (string, error)
+	GetPaginatedCommentsByAssignmentID(ctx context.Context, assignmentID string, pagination Pagination) ([]CommentDTO, int, error)
+	GetCommentByID(ctx context.Context, commentID string) (*CommentDTO, error)
+	ValidateCommentParent(ctx context.Context, assignmentID, parentID string) (bool, error)
+	AddComment(ctx context.Context, assignmentID, userID string, req CreateCommentRequest) (*CommentDTO, error)
+	UpdateComment(ctx context.Context, commentID, content string) (*CommentDTO, error)
+	DeleteComment(ctx context.Context, commentID string) error
 }
 
 type repository struct {

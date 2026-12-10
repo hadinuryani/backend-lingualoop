@@ -166,3 +166,30 @@ type UpdateAssignmentRequest struct {
 	Status              string          `json:"status"`
 	Questions           []QuestionInput `json:"questions"`
 }
+
+type UpdateAssignmentStatusRequest struct {
+	Status string `json:"status" binding:"required"`
+}
+
+type CommentDTO struct {
+	ID           string    `json:"id"`
+	AssignmentID string    `json:"assignmentId,omitempty"`
+	Author       AuthorDTO `json:"author"`
+	CreatedAt    time.Time `json:"createdAt"`
+	Date         string    `json:"date"`
+	Content      string    `json:"content"`
+	ParentID     *string   `json:"parentId"`
+}
+
+type PaginatedCommentsResponse struct {
+	Data       []CommentDTO `json:"data"`
+	Page       int          `json:"page"`
+	Limit      int          `json:"limit"`
+	Total      int          `json:"total"`
+	TotalPages int          `json:"totalPages"`
+}
+
+type CreateCommentRequest struct {
+	Content  string  `json:"content" binding:"required"`
+	ParentID *string `json:"parentId"`
+}

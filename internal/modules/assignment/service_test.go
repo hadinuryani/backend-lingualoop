@@ -57,6 +57,30 @@ func (m *mockRepository) UpdateAssignment(ctx context.Context, assignmentID, use
 func (m *mockRepository) DeleteAssignment(ctx context.Context, assignmentID, userID string, userRole UserRole) error {
 	return m.deleteErr
 }
+func (m *mockRepository) UpdateAssignmentStatus(ctx context.Context, assignmentID, userID string, userRole UserRole, status string) (*AssignmentResponse, error) {
+	return m.updateAssignmentRes, nil
+}
+func (m *mockRepository) GetAssignmentClassID(ctx context.Context, assignmentID string) (string, error) {
+	return "class-1", nil
+}
+func (m *mockRepository) GetPaginatedCommentsByAssignmentID(ctx context.Context, assignmentID string, pagination Pagination) ([]CommentDTO, int, error) {
+	return []CommentDTO{}, 0, nil
+}
+func (m *mockRepository) GetCommentByID(ctx context.Context, commentID string) (*CommentDTO, error) {
+	return nil, ErrCommentNotFound
+}
+func (m *mockRepository) ValidateCommentParent(ctx context.Context, assignmentID, parentID string) (bool, error) {
+	return true, nil
+}
+func (m *mockRepository) AddComment(ctx context.Context, assignmentID, userID string, req CreateCommentRequest) (*CommentDTO, error) {
+	return &CommentDTO{}, nil
+}
+func (m *mockRepository) UpdateComment(ctx context.Context, commentID, content string) (*CommentDTO, error) {
+	return &CommentDTO{}, nil
+}
+func (m *mockRepository) DeleteComment(ctx context.Context, commentID string) error {
+	return nil
+}
 
 // Helper & Query Helper Tests
 
