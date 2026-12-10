@@ -58,6 +58,18 @@ func (m *mockRepository) GetPasswordHashByUserID(ctx context.Context, userID str
 func (m *mockRepository) ChangePassword(ctx context.Context, userID, newPasswordHash string) error {
 	return m.changeErr
 }
+func (m *mockRepository) GetHomeroomDashboard(ctx context.Context, teacherID, requestedClassID string) (*HomeroomDashboardResponse, error) {
+	return &HomeroomDashboardResponse{}, nil
+}
+func (m *mockRepository) CreateHomeroomFeedback(ctx context.Context, teacherID, classID string, req CreateHomeroomFeedbackRequest) (*HomeroomFeedbackDTO, error) {
+	return &HomeroomFeedbackDTO{}, nil
+}
+func (m *mockRepository) GetNotificationPreferences(ctx context.Context, teacherID string) (*NotificationPreferencesDTO, error) {
+	return &NotificationPreferencesDTO{}, nil
+}
+func (m *mockRepository) UpdateNotificationPreferences(ctx context.Context, teacherID string, req NotificationPreferencesDTO) (*NotificationPreferencesDTO, error) {
+	return &req, nil
+}
 
 // Tests: fmtPeriodTime
 

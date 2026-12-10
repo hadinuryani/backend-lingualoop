@@ -27,6 +27,10 @@ type Repository interface {
 	UpdateProfileByUserID(ctx context.Context, userID string, req UpdateTeacherProfileRequest) (*TeacherProfileDTO, error)
 	GetPasswordHashByUserID(ctx context.Context, userID string) (string, error)
 	ChangePassword(ctx context.Context, userID, newPasswordHash string) error
+	GetHomeroomDashboard(ctx context.Context, teacherID, requestedClassID string) (*HomeroomDashboardResponse, error)
+	CreateHomeroomFeedback(ctx context.Context, teacherID, classID string, req CreateHomeroomFeedbackRequest) (*HomeroomFeedbackDTO, error)
+	GetNotificationPreferences(ctx context.Context, teacherID string) (*NotificationPreferencesDTO, error)
+	UpdateNotificationPreferences(ctx context.Context, teacherID string, req NotificationPreferencesDTO) (*NotificationPreferencesDTO, error)
 }
 
 type repository struct {
@@ -232,8 +236,8 @@ func (r *repository) GetArchivedClassesByTeacherID(ctx context.Context, teacherI
 			c.id, 
 			c.class_name, 
 			s.name as subject_name,
-			ay.year_name as academic_year,
-			ay.semester,
+			ay.year as academic_year,
+			CASE WHEN ay.sem_genap_status <> 'Belum Aktif' THEN 'Genap' ELSE 'Ganjil' END as semester,
 			COALESCE(m.name, 'Umum') as major_name,
 			COALESCE(sc_counts.total_enrolled, 0) as enrolled_count,
 			COALESCE(t_hr.full_name, '-') as homeroom_teacher,
@@ -338,6 +342,7 @@ func (r *repository) GetProfileByUserID(ctx context.Context, userID string) (*Te
 	if photo.Valid && photo.String != "" {
 		p.Photo = &photo.String
 	}
+	r.enrichProfileFlags(ctx, &p)
 
 	return &p, nil
 }
