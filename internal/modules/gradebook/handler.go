@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"backend-lingualoop/internal/middleware"
 	"backend-lingualoop/pkg/response"
 
 	"github.com/gin-gonic/gin"
@@ -26,8 +27,8 @@ func (h *Handler) GetClassGradebook(c *gin.Context) {
 	defer cancel()
 
 	classID := c.Param("id")
-	userID := c.GetString("user_id")
-	userRole := UserRole(c.GetString("user_role"))
+	userID := c.GetString(middleware.CtxUserID)
+	userRole := UserRole(c.GetString(middleware.CtxRole))
 
 	res, err := h.service.GetClassGradebook(ctx, classID, userID, userRole)
 	if err != nil {
@@ -43,8 +44,8 @@ func (h *Handler) GetAssignmentSubmissions(c *gin.Context) {
 	defer cancel()
 
 	assignmentID := c.Param("id")
-	userID := c.GetString("user_id")
-	userRole := UserRole(c.GetString("user_role"))
+	userID := c.GetString(middleware.CtxUserID)
+	userRole := UserRole(c.GetString(middleware.CtxRole))
 	page, limit := parsePaginationParams(c)
 	statusFilter := c.Query("status")
 
@@ -62,8 +63,8 @@ func (h *Handler) GetSubmissionByID(c *gin.Context) {
 	defer cancel()
 
 	submissionID := c.Param("id")
-	userID := c.GetString("user_id")
-	userRole := UserRole(c.GetString("user_role"))
+	userID := c.GetString(middleware.CtxUserID)
+	userRole := UserRole(c.GetString(middleware.CtxRole))
 
 	res, err := h.service.GetSubmissionByID(ctx, submissionID, userID, userRole)
 	if err != nil {
@@ -79,8 +80,8 @@ func (h *Handler) GradeSubmission(c *gin.Context) {
 	defer cancel()
 
 	submissionID := c.Param("id")
-	userID := c.GetString("user_id")
-	userRole := UserRole(c.GetString("user_role"))
+	userID := c.GetString(middleware.CtxUserID)
+	userRole := UserRole(c.GetString(middleware.CtxRole))
 
 	var req GradeSubmissionRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -102,8 +103,8 @@ func (h *Handler) SubmitAssignment(c *gin.Context) {
 	defer cancel()
 
 	assignmentID := c.Param("id")
-	userID := c.GetString("user_id")
-	userRole := UserRole(c.GetString("user_role"))
+	userID := c.GetString(middleware.CtxUserID)
+	userRole := UserRole(c.GetString(middleware.CtxRole))
 
 	var req SubmitAssignmentRequest
 	if err := c.ShouldBindJSON(&req); err != nil {

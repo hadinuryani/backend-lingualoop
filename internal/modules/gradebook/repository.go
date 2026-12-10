@@ -141,7 +141,7 @@ func (r *repository) CheckAssignmentAccess(ctx context.Context, userID string, u
 func (r *repository) GetClassGradebook(ctx context.Context, classID string) (*ClassGradebookResponse, error) {
 	// 1. Fetch Class Info
 	var className string
-	err := r.db.QueryRowContext(ctx, `SELECT name FROM classes WHERE id = ? AND deleted_at IS NULL`, classID).Scan(&className)
+	err := r.db.QueryRowContext(ctx, `SELECT class_name FROM classes WHERE id = ? AND deleted_at IS NULL`, classID).Scan(&className)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrGradebookClassNotFound
@@ -184,7 +184,7 @@ func (r *repository) GetClassGradebook(ctx context.Context, classID string) (*Cl
 
 	// 3. Fetch Enrolled Students in Class
 	queryStud := `
-		SELECT s.id, u.full_name, COALESCE(s.nisn, ''), COALESCE(s.nipd, '')
+		SELECT s.id, u.full_name, COALESCE(s.nis, ''), ''
 		FROM student_classes sc
 		JOIN students s ON s.id = sc.student_id
 		JOIN users u ON s.user_id = u.id
@@ -380,7 +380,7 @@ func (r *repository) GetAssignmentSubmissions(ctx context.Context, assignmentID 
 	query := `
 		SELECT DISTINCT
 			sa.id, sa.assignment_id, a.title as assignment_title, ac.class_id,
-			s.id as student_id, u.full_name as student_name, COALESCE(s.nisn, '') as student_nisn,
+			s.id as student_id, u.full_name as student_name, COALESCE(s.nis, '') as student_nisn,
 			sa.status, COALESCE(sa.submitted_file_url, '') as submitted_file_url, COALESCE(sa.submitted_file_name, '') as submitted_file_name,
 			sa.submitted_at, sa.is_late, sa.total_score, a.max_score,
 			COALESCE(t.user_id, '') as graded_by, COALESCE(tu.full_name, '') as graded_by_name, sa.graded_at, COALESCE(sa.teacher_notes, '') as teacher_notes,
@@ -475,7 +475,7 @@ func (r *repository) getSubmissionHeader(ctx context.Context, submissionID, user
 	query := `
 		SELECT 
 			sa.id, sa.assignment_id, a.title as assignment_title, ac.class_id,
-			s.id as student_id, u.full_name as student_name, COALESCE(s.nisn, '') as student_nisn,
+			s.id as student_id, u.full_name as student_name, COALESCE(s.nis, '') as student_nisn,
 			sa.status, COALESCE(sa.submitted_file_url, '') as submitted_file_url, COALESCE(sa.submitted_file_name, '') as submitted_file_name,
 			sa.submitted_at, sa.is_late, sa.total_score, a.max_score,
 			COALESCE(t.user_id, '') as graded_by, COALESCE(tu.full_name, '') as graded_by_name, sa.graded_at, COALESCE(sa.teacher_notes, '') as teacher_notes
