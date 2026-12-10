@@ -24,7 +24,7 @@ func ConnectDB() (*sql.DB, error) {
 	cfg := config.GetConfig()
 
 	// DSN eksplisit dengan konfigurasi lengkap (sebagaimana best-practice)
-	dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?charset=utf8mb4&collation=utf8mb4_unicode_ci&parseTime=true&loc=Local&multiStatements=true&timeout=5s&readTimeout=30s&writeTimeout=30s",
+	dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?charset=utf8mb4&collation=utf8mb4_unicode_ci&parseTime=true&loc=Local&multiStatements=true&timeout=5s&readTimeout=30s&writeTimeout=30s&tls=true",
 		cfg.Database.User,
 		cfg.Database.Password,
 		cfg.Database.Host,
