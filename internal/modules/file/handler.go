@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"backend-lingualoop/internal/middleware"
 	"backend-lingualoop/pkg/response"
 	"github.com/gin-gonic/gin"
 )
@@ -56,7 +57,7 @@ func (h *Handler) UploadImage(c *gin.Context) {
 	response.Success(c, http.StatusCreated, "Berhasil mengunggah file", res)
 }
 
-// UploadFile handles general file upload (images + documents)
+// UploadFile handles general file upload (images, PDFs, documents, media) for authenticated users
 func (h *Handler) UploadFile(c *gin.Context) {
 	file, header, err := c.Request.FormFile("file")
 	if err != nil {
@@ -67,17 +68,15 @@ func (h *Handler) UploadFile(c *gin.Context) {
 
 	resourceType := c.PostForm("resource_type")
 	if resourceType == "" {
-		resourceType = "announcements"
+		resourceType = "general"
 	}
 
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
 	defer cancel()
 
-	// Get authenticated user ID
 	var uploadedBy *string
-	if uid, exists := c.Get("user_id"); exists {
-		idStr := uid.(string)
-		uploadedBy = &idStr
+	if userID := c.GetString(middleware.CtxUserID); userID != "" {
+		uploadedBy = &userID
 	}
 
 	res, err := h.service.UploadFile(ctx, file, header, resourceType, uploadedBy)

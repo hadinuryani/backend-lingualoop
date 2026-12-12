@@ -27,6 +27,10 @@ type Repository interface {
 	UpdateProfileByUserID(ctx context.Context, userID string, req UpdateTeacherProfileRequest) (*TeacherProfileDTO, error)
 	GetPasswordHashByUserID(ctx context.Context, userID string) (string, error)
 	ChangePassword(ctx context.Context, userID, newPasswordHash string) error
+	GetHomeroomDashboard(ctx context.Context, teacherID, requestedClassID string) (*HomeroomDashboardResponse, error)
+	CreateHomeroomFeedback(ctx context.Context, teacherID, classID string, req CreateHomeroomFeedbackRequest) (*HomeroomFeedbackDTO, error)
+	GetNotificationPreferences(ctx context.Context, teacherID string) (*NotificationPreferencesDTO, error)
+	UpdateNotificationPreferences(ctx context.Context, teacherID string, req NotificationPreferencesDTO) (*NotificationPreferencesDTO, error)
 }
 
 type repository struct {
@@ -53,6 +57,8 @@ func scanTeacherClass(scanner Scanner) (TeacherClass, error) {
 	var c TeacherClass
 	err := scanner.Scan(
 		&c.ID,
+		&c.TeacherSubjectClassID,
+		&c.SubjectID,
 		&c.Name,
 		&c.Major,
 		&c.Capacity,
@@ -91,7 +97,7 @@ func scanTeacherSchedule(scanner Scanner) (TeacherSchedule, error) {
 func scanArchivedClass(scanner Scanner) (ArchivedClassDTO, error) {
 	var dto ArchivedClassDTO
 	err := scanner.Scan(
-		&dto.ID, &dto.Name, &dto.Subject, &dto.AcademicYear, &dto.Semester,
+		&dto.ID, &dto.SubjectID, &dto.Name, &dto.Subject, &dto.AcademicYear, &dto.Semester,
 		&dto.Major, &dto.Enrolled, &dto.HomeroomTeacher,
 		&dto.ClassAverage, &dto.TopGrade, &dto.PassRate, &dto.ArchivedDate,
 	)
@@ -125,46 +131,50 @@ func (r *repository) GetScheduleConfig(ctx context.Context) (*ScheduleConfig, er
 func (r *repository) GetClassesByTeacherID(ctx context.Context, teacherID string) ([]TeacherClass, error) {
 	query := `
 		SELECT DISTINCT
-			c.id, 
-			c.class_name, 
+			c.id,
+			tsc.id as teacher_subject_class_id,
+			s.id as subject_id,
+			c.class_name,
 			COALESCE(m.name, 'Umum') as major_name,
-			c.capacity, 
-			COALESCE(s.name, 'Wali Kelas') as subject_name, 
+			c.capacity,
+			s.name as subject_name,
 			COALESCE(tsc.classroom, c.classroom, 'R. Kelas') as classroom,
 			COALESCE(sc_counts.total_enrolled, 0) as enrolled_count,
 			COALESCE(m.logo_file_id, '') as logo_file_id,
 			COALESCE(f.storage_path, '') as logo_path,
 			COALESCE(sch.day, '') as schedule_day,
 			COALESCE(sch.period, 0) as schedule_period
-		FROM classes c
-		LEFT JOIN teacher_subject_classes tsc ON tsc.class_id = c.id AND tsc.teacher_id = ? AND tsc.deleted_at IS NULL
-		LEFT JOIN subjects s ON tsc.subject_id = s.id AND s.deleted_at IS NULL
-		LEFT JOIN academic_years ay ON c.academic_year_id = ay.id AND ay.deleted_at IS NULL
+		FROM teacher_subject_classes tsc
+		JOIN classes c ON tsc.class_id = c.id
+		JOIN subjects s ON tsc.subject_id = s.id
+		LEFT JOIN academic_years ay ON tsc.academic_year_id = ay.id AND ay.deleted_at IS NULL
 		LEFT JOIN majors m ON c.major_id = m.id AND m.deleted_at IS NULL
 		LEFT JOIN files f ON m.logo_file_id = f.id AND f.deleted_at IS NULL
 		LEFT JOIN (
-			SELECT s1.class_id, s1.teacher_id, s1.day, s1.period
+			SELECT s1.class_id, s1.teacher_id, s1.subject_id, s1.day, s1.period
 			FROM schedules s1
 			INNER JOIN (
-				SELECT class_id, teacher_id, MIN(id) as min_id
+				SELECT class_id, teacher_id, subject_id, MIN(id) as min_id
 				FROM schedules
 				WHERE deleted_at IS NULL
-				GROUP BY class_id, teacher_id
+				GROUP BY class_id, teacher_id, subject_id
 			) s2 ON s1.id = s2.min_id
-		) sch ON sch.class_id = c.id AND sch.teacher_id = ?
+		) sch ON sch.class_id = c.id AND sch.teacher_id = tsc.teacher_id AND sch.subject_id = tsc.subject_id
 		LEFT JOIN (
-			SELECT class_id, COUNT(*) as total_enrolled 
-			FROM student_classes 
-			WHERE is_active = 1 AND deleted_at IS NULL 
+			SELECT class_id, COUNT(*) as total_enrolled
+			FROM student_classes
+			WHERE is_active = 1 AND deleted_at IS NULL
 			GROUP BY class_id
 		) sc_counts ON sc_counts.class_id = c.id
-		WHERE (tsc.teacher_id = ? OR c.homeroom_teacher_id = ?) 
-		AND c.is_active = 1 
+		WHERE tsc.teacher_id = ?
+		AND tsc.deleted_at IS NULL
+		AND s.deleted_at IS NULL
+		AND c.is_active = 1
 		AND c.deleted_at IS NULL
-		ORDER BY c.class_name ASC
+		ORDER BY c.class_name ASC, s.name ASC
 	`
 
-	rows, err := r.db.QueryContext(ctx, query, teacherID, teacherID, teacherID, teacherID)
+	rows, err := r.db.QueryContext(ctx, query, teacherID)
 	if err != nil {
 		return nil, fmt.Errorf("gagal query daftar kelas guru: %w", err)
 	}
@@ -248,10 +258,11 @@ func (r *repository) GetArchivedClassesByTeacherID(ctx context.Context, teacherI
 	query := `
 		SELECT 
 			c.id, 
+			s.id as subject_id,
 			c.class_name, 
 			s.name as subject_name,
-			ay.year_name as academic_year,
-			ay.semester,
+			ay.year as academic_year,
+			CASE WHEN ay.sem_genap_status <> 'Belum Aktif' THEN 'Genap' ELSE 'Ganjil' END as semester,
 			COALESCE(m.name, 'Umum') as major_name,
 			COALESCE(sc_counts.total_enrolled, 0) as enrolled_count,
 			COALESCE(t_hr.full_name, '-') as homeroom_teacher,
@@ -356,6 +367,7 @@ func (r *repository) GetProfileByUserID(ctx context.Context, userID string) (*Te
 	if photo.Valid && photo.String != "" {
 		p.Photo = &photo.String
 	}
+	r.enrichProfileFlags(ctx, &p)
 
 	return &p, nil
 }

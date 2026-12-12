@@ -42,6 +42,9 @@ func (m *mockRepository) CreateTopic(ctx context.Context, teacherID, name string
 	}
 	return m.createdTopic, nil
 }
+func (m *mockRepository) UpdateTopic(ctx context.Context, teacherID, topicID, name string) (*TopicDTO, error) {
+	return m.createdTopic, nil
+}
 func (m *mockRepository) DeleteTopic(ctx context.Context, teacherID, topicID string) error {
 	return m.deleteTopErr
 }

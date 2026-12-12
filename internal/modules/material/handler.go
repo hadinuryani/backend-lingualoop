@@ -47,10 +47,12 @@ func (h *Handler) GetClassMaterials(c *gin.Context) {
 		return
 	}
 
+	subjectID := c.Query("subject_id")
+
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 	defer cancel()
 
-	res, err := h.service.GetClassMaterials(ctx, classID, userID, userRole, page, limit)
+	res, err := h.service.GetClassMaterials(ctx, classID, userID, userRole, page, limit, subjectID)
 	if err != nil {
 		handleError(c, err)
 		return

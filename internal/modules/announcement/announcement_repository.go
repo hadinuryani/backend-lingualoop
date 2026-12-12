@@ -10,7 +10,20 @@ import (
 	"github.com/google/uuid"
 )
 
-func (r *repository) GetAnnouncementsByClassID(ctx context.Context, classID, currentUserID string, pagination Pagination) ([]AnnouncementResponse, int, error) {
+func (r *repository) GetAnnouncementsByClassID(ctx context.Context, classID, currentUserID string, pagination Pagination, subjectID ...string) ([]AnnouncementResponse, int, error) {
+	subjFilter := ""
+	if len(subjectID) > 0 {
+		subjFilter = subjectID[0]
+	}
+
+	whereClause := "WHERE a.class_id = ? AND a.deleted_at IS NULL"
+	args := []any{classID}
+	if subjFilter != "" {
+		whereClause += " AND a.subject_id = ?"
+		args = append(args, subjFilter)
+	}
+	args = append(args, pagination.Limit, pagination.Offset)
+
 	// 1. Single query snapshot with COUNT(*) OVER() to avoid race conditions
 	annQuery := fmt.Sprintf(`
 		SELECT 
@@ -20,12 +33,12 @@ func (r *repository) GetAnnouncementsByClassID(ctx context.Context, classID, cur
 		JOIN users u ON a.author_user_id = u.id
 		LEFT JOIN teachers t ON t.user_id = u.id AND t.deleted_at IS NULL
 		LEFT JOIN students s ON s.user_id = u.id AND s.deleted_at IS NULL
-		WHERE a.class_id = ? AND a.deleted_at IS NULL
+		%s
 		ORDER BY a.is_pinned DESC, a.created_at DESC
 		LIMIT ? OFFSET ?
-	`, announcementSelectColumns)
+	`, announcementSelectColumns, whereClause)
 
-	rows, err := r.db.QueryContext(ctx, annQuery, classID, pagination.Limit, pagination.Offset)
+	rows, err := r.db.QueryContext(ctx, annQuery, args...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("gagal mengambil data pengumuman: %w", err)
 	}
@@ -42,7 +55,7 @@ func (r *repository) GetAnnouncementsByClassID(ctx context.Context, classID, cur
 		var createdAt time.Time
 
 		err := rows.Scan(
-			&ann.ID, &ann.ClassID, &authorID, &authorName, &authorRole, &authorPhoto,
+			&ann.ID, &ann.ClassID, &ann.SubjectID, &authorID, &authorName, &authorRole, &authorPhoto,
 			&ann.Content, &isPinned, &createdAt, &total,
 		)
 		if err != nil {
@@ -118,7 +131,7 @@ func (r *repository) GetAnnouncementByID(ctx context.Context, announcementID, cu
 	var createdAt time.Time
 
 	err := r.db.QueryRowContext(ctx, query, announcementID).Scan(
-		&ann.ID, &ann.ClassID, &authorID, &authorName, &authorRole, &authorPhoto,
+		&ann.ID, &ann.ClassID, &ann.SubjectID, &authorID, &authorName, &authorRole, &authorPhoto,
 		&ann.Content, &isPinned, &createdAt,
 	)
 	if err != nil {
@@ -165,12 +178,29 @@ func (r *repository) CreateAnnouncement(ctx context.Context, classID, userID str
 	}
 	defer tx.Rollback()
 
+	var subjectID sql.NullString
+	if req.SubjectID != "" {
+		subjectID = sql.NullString{String: req.SubjectID, Valid: true}
+	} else {
+		var autoSubj string
+		errSubj := tx.QueryRowContext(ctx, `
+			SELECT tsc.subject_id
+			FROM teacher_subject_classes tsc
+			JOIN teachers t ON t.id = tsc.teacher_id
+			WHERE tsc.class_id = ? AND t.user_id = ? AND tsc.deleted_at IS NULL AND t.deleted_at IS NULL
+			LIMIT 1
+		`, classID, userID).Scan(&autoSubj)
+		if errSubj == nil && autoSubj != "" {
+			subjectID = sql.NullString{String: autoSubj, Valid: true}
+		}
+	}
+
 	annID := uuid.New().String()
 	queryAnn := `
-		INSERT INTO class_announcements (id, class_id, author_user_id, content, is_pinned, created_at, updated_at)
-		VALUES (?, ?, ?, ?, 0, NOW(), NOW())
+		INSERT INTO class_announcements (id, class_id, subject_id, author_user_id, content, is_pinned, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, 0, NOW(), NOW())
 	`
-	if _, err := tx.ExecContext(ctx, queryAnn, annID, classID, userID, req.Content); err != nil {
+	if _, err := tx.ExecContext(ctx, queryAnn, annID, classID, subjectID, userID, req.Content); err != nil {
 		return nil, fmt.Errorf("gagal menyimpan pengumuman: %w", err)
 	}
 

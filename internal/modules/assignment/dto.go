@@ -171,6 +171,9 @@ type UpdateAssignmentRequest struct {
 	Questions           []QuestionInput `json:"questions"`
 }
 
+type UpdateAssignmentStatusRequest struct {
+	Status string `json:"status" binding:"required"`
+}
 type CommentDTO struct {
 	ID           string    `json:"id"`
 	AssignmentID string    `json:"assignmentId,omitempty"`

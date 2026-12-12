@@ -14,16 +14,16 @@ import (
 
 type Repository interface {
 	CheckClassAccess(ctx context.Context, userID string, userRole UserRole, classID string) (bool, error)
-	GetMaterialsByClassID(ctx context.Context, classID string, pagination Pagination) ([]MaterialResponse, int, error)
+	GetMaterialsByClassID(ctx context.Context, classID string, pagination Pagination, subjectID ...string) ([]MaterialResponse, int, error)
 	GetMaterialByID(ctx context.Context, materialID string) (*MaterialResponse, error)
-	GetClassTopics(ctx context.Context, classID string) ([]TopicResponse, error)
+	GetClassTopics(ctx context.Context, classID string, subjectID ...string) ([]TopicResponse, error)
 
 	CreateMaterial(ctx context.Context, classID, userID string, req CreateMaterialRequest) (*MaterialResponse, error)
 	UpdateMaterial(ctx context.Context, materialID string, req UpdateMaterialRequest) (*MaterialResponse, error)
 	DeleteMaterial(ctx context.Context, materialID string) error
 
-	CreateTopic(ctx context.Context, classID, name string) (*TopicResponse, error)
-	TopicExists(ctx context.Context, classID, name string) (bool, error)
+	CreateTopic(ctx context.Context, classID, name string, subjectID ...string) (*TopicResponse, error)
+	TopicExists(ctx context.Context, classID, name string, subjectID ...string) (bool, error)
 	RenameTopic(ctx context.Context, classID, oldTopic, newTopic string) error
 	DeleteTopic(ctx context.Context, classID, topic string) error
 }
@@ -84,8 +84,21 @@ func (r *repository) CheckClassAccess(ctx context.Context, userID string, userRo
 	return false, nil
 }
 
-func (r *repository) GetMaterialsByClassID(ctx context.Context, classID string, pagination Pagination) ([]MaterialResponse, int, error) {
-	query := `
+func (r *repository) GetMaterialsByClassID(ctx context.Context, classID string, pagination Pagination, subjectID ...string) ([]MaterialResponse, int, error) {
+	subjFilter := ""
+	if len(subjectID) > 0 {
+		subjFilter = strings.TrimSpace(subjectID[0])
+	}
+
+	whereClause := "WHERE mc.class_id = ? AND m.deleted_at IS NULL AND mc.deleted_at IS NULL"
+	args := []any{classID}
+	if subjFilter != "" {
+		whereClause += " AND m.subject_id = ?"
+		args = append(args, subjFilter)
+	}
+	args = append(args, pagination.Limit, pagination.Offset)
+
+	query := fmt.Sprintf(`
 		SELECT 
 			m.id, mc.class_id, COALESCE(m.subject_id, '') as subject_id, COALESCE(subj.name, 'Materi Umum') as subject_name,
 			m.title, COALESCE(m.topic, 'Tidak ada topik') as topic, COALESCE(m.description, '') as description,
@@ -97,12 +110,12 @@ func (r *repository) GetMaterialsByClassID(ctx context.Context, classID string, 
 		JOIN teachers t ON m.teacher_id = t.id
 		JOIN users u ON t.user_id = u.id
 		LEFT JOIN subjects subj ON m.subject_id = subj.id
-		WHERE mc.class_id = ? AND m.deleted_at IS NULL AND mc.deleted_at IS NULL
+		%s
 		ORDER BY m.created_at DESC
 		LIMIT ? OFFSET ?
-	`
+	`, whereClause)
 
-	rows, err := r.db.QueryContext(ctx, query, classID, pagination.Limit, pagination.Offset)
+	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("gagal query daftar materi: %w", err)
 	}
@@ -142,13 +155,19 @@ func (r *repository) GetMaterialsByClassID(ctx context.Context, classID string, 
 	// Edge-case Pagination Fix: If out-of-bounds page returns 0 rows, perform count fallback query
 	if len(materialIDs) == 0 {
 		var actualTotal int
-		countQuery := `
+		countArgs := []any{classID}
+		countWhere := "WHERE mc.class_id = ? AND m.deleted_at IS NULL AND mc.deleted_at IS NULL"
+		if subjFilter != "" {
+			countWhere += " AND m.subject_id = ?"
+			countArgs = append(countArgs, subjFilter)
+		}
+		countQuery := fmt.Sprintf(`
 			SELECT COUNT(*) 
 			FROM materials m
 			JOIN material_classes mc ON mc.material_id = m.id
-			WHERE mc.class_id = ? AND m.deleted_at IS NULL AND mc.deleted_at IS NULL
-		`
-		if errCount := r.db.QueryRowContext(ctx, countQuery, classID).Scan(&actualTotal); errCount == nil {
+			%s
+		`, countWhere)
+		if errCount := r.db.QueryRowContext(ctx, countQuery, countArgs...).Scan(&actualTotal); errCount == nil {
 			total = actualTotal
 		}
 		return []MaterialResponse{}, total, nil
@@ -220,15 +239,25 @@ func (r *repository) GetMaterialByID(ctx context.Context, materialID string) (*M
 }
 
 // GetClassTopics retrieves topics from the dedicated topics table
-func (r *repository) GetClassTopics(ctx context.Context, classID string) ([]TopicResponse, error) {
+func (r *repository) GetClassTopics(ctx context.Context, classID string, subjectID ...string) ([]TopicResponse, error) {
+	subjFilter := ""
+	if len(subjectID) > 0 {
+		subjFilter = strings.TrimSpace(subjectID[0])
+	}
+
 	query := `
 		SELECT id, name, sort_order
 		FROM topics
 		WHERE class_id = ? AND deleted_at IS NULL
-		ORDER BY sort_order ASC, name ASC
 	`
+	args := []any{classID}
+	if subjFilter != "" {
+		query += ` AND subject_id = ?`
+		args = append(args, subjFilter)
+	}
+	query += ` ORDER BY sort_order ASC, name ASC`
 
-	rows, err := r.db.QueryContext(ctx, query, classID)
+	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("gagal query topik kelas: %w", err)
 	}
@@ -254,8 +283,12 @@ func (r *repository) GetClassTopics(ctx context.Context, classID string) ([]Topi
 }
 
 // CreateTopic inserts a new topic into the topics table
-func (r *repository) CreateTopic(ctx context.Context, classID, name string) (*TopicResponse, error) {
+func (r *repository) CreateTopic(ctx context.Context, classID, name string, subjectID ...string) (*TopicResponse, error) {
 	topicID := uuid.New().String()
+	var subjNull sql.NullString
+	if len(subjectID) > 0 && strings.TrimSpace(subjectID[0]) != "" {
+		subjNull = sql.NullString{String: strings.TrimSpace(subjectID[0]), Valid: true}
+	}
 
 	// Get next sort order
 	var maxSort int
@@ -265,10 +298,10 @@ func (r *repository) CreateTopic(ctx context.Context, classID, name string) (*To
 	}
 
 	query := `
-		INSERT INTO topics (id, class_id, name, sort_order, created_at, updated_at)
-		VALUES (?, ?, ?, ?, NOW(), NOW())
+		INSERT INTO topics (id, class_id, subject_id, name, sort_order, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, NOW(), NOW())
 	`
-	if _, err := r.db.ExecContext(ctx, query, topicID, classID, name, maxSort+1); err != nil {
+	if _, err := r.db.ExecContext(ctx, query, topicID, classID, subjNull, name, maxSort+1); err != nil {
 		return nil, fmt.Errorf("gagal menyimpan topik: %w", err)
 	}
 
@@ -279,11 +312,21 @@ func (r *repository) CreateTopic(ctx context.Context, classID, name string) (*To
 	}, nil
 }
 
-// TopicExists checks if a topic with the given name already exists for a class
-func (r *repository) TopicExists(ctx context.Context, classID, name string) (bool, error) {
-	query := `SELECT 1 FROM topics WHERE class_id = ? AND name = ? AND deleted_at IS NULL LIMIT 1`
+// TopicExists checks if a topic with the given name already exists for a class (and subject if provided)
+func (r *repository) TopicExists(ctx context.Context, classID, name string, subjectID ...string) (bool, error) {
+	subjFilter := ""
+	if len(subjectID) > 0 {
+		subjFilter = strings.TrimSpace(subjectID[0])
+	}
+	query := `SELECT 1 FROM topics WHERE class_id = ? AND name = ? AND deleted_at IS NULL`
+	args := []any{classID, name}
+	if subjFilter != "" {
+		query += ` AND subject_id = ?`
+		args = append(args, subjFilter)
+	}
+	query += ` LIMIT 1`
 	var exists int
-	err := r.db.QueryRowContext(ctx, query, classID, name).Scan(&exists)
+	err := r.db.QueryRowContext(ctx, query, args...).Scan(&exists)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil
@@ -330,23 +373,40 @@ func (r *repository) CreateMaterial(ctx context.Context, classID, userID string,
 
 	// 3. Direct sql.NullString scan for subject assignment
 	var subjectID sql.NullString
-	queryContext := `
-		SELECT tsc.subject_id 
-		FROM teacher_subject_classes tsc
-		WHERE tsc.class_id = ? AND tsc.teacher_id = ? AND tsc.academic_year_id = ? AND tsc.deleted_at IS NULL
-		LIMIT 1
-	`
-	err = tx.QueryRowContext(ctx, queryContext, classID, teacherID, academicYearID).Scan(&subjectID)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			var isHomeroom int
-			_ = tx.QueryRowContext(ctx, `SELECT 1 FROM classes WHERE id = ? AND homeroom_teacher_id = ? AND deleted_at IS NULL`, classID, teacherID).Scan(&isHomeroom)
-			if isHomeroom != 1 {
-				return nil, ErrTeacherNotAssignedToClass
+	if strings.TrimSpace(req.SubjectID) != "" {
+		queryContext := `
+			SELECT tsc.subject_id 
+			FROM teacher_subject_classes tsc
+			WHERE tsc.class_id = ? AND tsc.teacher_id = ? AND tsc.subject_id = ? AND tsc.academic_year_id = ? AND tsc.deleted_at IS NULL
+			LIMIT 1
+		`
+		err = tx.QueryRowContext(ctx, queryContext, classID, teacherID, strings.TrimSpace(req.SubjectID), academicYearID).Scan(&subjectID)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				subjectID = sql.NullString{String: strings.TrimSpace(req.SubjectID), Valid: true}
+			} else {
+				return nil, fmt.Errorf("gagal verifikasi penugasan guru di kelas: %w", err)
 			}
-			subjectID = sql.NullString{Valid: false}
-		} else {
-			return nil, fmt.Errorf("gagal verifikasi penugasan guru di kelas: %w", err)
+		}
+	} else {
+		queryContext := `
+			SELECT tsc.subject_id 
+			FROM teacher_subject_classes tsc
+			WHERE tsc.class_id = ? AND tsc.teacher_id = ? AND tsc.academic_year_id = ? AND tsc.deleted_at IS NULL
+			LIMIT 1
+		`
+		err = tx.QueryRowContext(ctx, queryContext, classID, teacherID, academicYearID).Scan(&subjectID)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				var isHomeroom int
+				_ = tx.QueryRowContext(ctx, `SELECT 1 FROM classes WHERE id = ? AND homeroom_teacher_id = ? AND deleted_at IS NULL`, classID, teacherID).Scan(&isHomeroom)
+				if isHomeroom != 1 {
+					return nil, ErrTeacherNotAssignedToClass
+				}
+				subjectID = sql.NullString{Valid: false}
+			} else {
+				return nil, fmt.Errorf("gagal verifikasi penugasan guru di kelas: %w", err)
+			}
 		}
 	}
 
@@ -360,8 +420,8 @@ func (r *repository) CreateMaterial(ctx context.Context, classID, userID string,
 		topicVal = "Tidak ada topik"
 	} else {
 		// Auto-ensure topic exists in topics table for consistency
-		if exists, errExists := r.TopicExists(ctx, classID, topicVal); errExists == nil && !exists {
-			_, _ = r.CreateTopic(ctx, classID, topicVal)
+		if exists, errExists := r.TopicExists(ctx, classID, topicVal, subjectID.String); errExists == nil && !exists {
+			_, _ = r.CreateTopic(ctx, classID, topicVal, subjectID.String)
 		}
 	}
 

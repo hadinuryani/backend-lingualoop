@@ -5,34 +5,35 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func RegisterRoute(adminRouter *gin.RouterGroup, authRouter *gin.RouterGroup, db *sql.DB) {
+func RegisterRoute(router *gin.RouterGroup, db *sql.DB) {
 	repo := NewRepository(db)
 	service := NewService(repo)
 	handler := NewHandler(service)
 
-	adminClasses := adminRouter.Group("/classes")
+	classes := router.Group("/classes")
 	{
-		adminClasses.GET("/student-counts", handler.GetStudentCounts)
-		adminClasses.GET("", handler.GetAll)
-		adminClasses.GET("/:id", handler.GetByID)
-		adminClasses.POST("", handler.Create)
-		adminClasses.POST("/batch", handler.CreateBatch)
-		adminClasses.PUT("/:id", handler.Update)
-		adminClasses.DELETE("/:id", handler.Delete)
+		classes.GET("", handler.GetAll)
+		classes.GET("/student-counts", handler.GetStudentCounts)
+		classes.GET("/:id", handler.GetByID)
+		classes.POST("", handler.Create)
+		classes.POST("/batch", handler.CreateBatch)
+		classes.PUT("/:id", handler.Update)
+		classes.DELETE("/:id", handler.Delete)
 
-		// Teacher Subject Class (TSC) endpoints
-		adminClasses.GET("/:id/teacher-subjects", handler.GetTeacherSubjectsInClass)
-		adminClasses.POST("/:id/teacher-subjects", handler.AssignTeacherSubject)
-		adminClasses.DELETE("/:id/teacher-subjects/:tscId", handler.RemoveTeacherSubject)
+		classes.POST("/:id/students", handler.AddStudentToClass)
+		classes.POST("/:id/students/import", handler.ImportStudentsByNIS)
+		classes.DELETE("/:id/students/:studentId", handler.RemoveStudentFromClass)
 
-		// Student Class mutation endpoints
-		adminClasses.POST("/:id/students", handler.AddStudentToClass)
-		adminClasses.DELETE("/:id/students/:studentId", handler.RemoveStudentFromClass)
+		classes.GET("/:id/teacher-subjects", handler.GetTeacherSubjectsInClass)
+		classes.POST("/:id/teacher-subjects", handler.AddTeacherSubjectToClass)
+		classes.DELETE("/:id/teacher-subjects/:assignmentId", handler.RemoveTeacherSubjectFromClass)
 	}
+}
 
-	// Shared Authenticated endpoints (Teachers & Admins)
-	authClasses := authRouter.Group("/classes")
-	{
-		authClasses.GET("/:id/students", handler.GetStudentsInClass)
-	}
+func RegisterAuthenticatedRoute(router *gin.RouterGroup, db *sql.DB) {
+	repo := NewRepository(db)
+	service := NewService(repo)
+	handler := NewHandler(service)
+
+	router.GET("/classes/:id/students", handler.GetStudentsInClass)
 }

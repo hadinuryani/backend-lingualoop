@@ -20,6 +20,10 @@ type Service interface {
 	GetProfile(ctx context.Context, userID string) (*TeacherProfileDTO, error)
 	UpdateProfile(ctx context.Context, userID string, req UpdateTeacherProfileRequest) (*TeacherProfileDTO, error)
 	ChangePassword(ctx context.Context, userID string, req ChangePasswordRequest) error
+	GetHomeroomDashboard(ctx context.Context, userID, requestedClassID string) (*HomeroomDashboardResponse, error)
+	CreateHomeroomFeedback(ctx context.Context, userID, classID string, req CreateHomeroomFeedbackRequest) (*HomeroomFeedbackDTO, error)
+	GetNotificationPreferences(ctx context.Context, userID string) (*NotificationPreferencesDTO, error)
+	UpdateNotificationPreferences(ctx context.Context, userID string, req NotificationPreferencesDTO) (*NotificationPreferencesDTO, error)
 }
 
 type service struct {
@@ -150,22 +154,24 @@ func (s *service) mapTeacherClass(cls TeacherClass, cfg *ScheduleConfig) Teacher
 	}
 
 	return TeacherClassResponse{
-		ID:                 cls.ID,
-		Name:               cls.Name,
-		Major:              cls.Major,
-		Enrolled:           cls.Enrolled,
-		TotalStudents:      cls.Enrolled,
-		TotalStudentsCamel: cls.Enrolled,
-		TotalSiswa:         cls.Enrolled,
-		Capacity:           cls.Capacity,
-		Subject:            cls.Subject,
-		Room:               cls.Room,
-		LogoFileID:         cls.LogoFileID,
-		Logo:               logoURL,
-		LogoURL:            logoURL,
-		ScheduleDay:        cls.ScheduleDay,
-		ScheduleTime:       startTimeStr,
-		NextClass:          nextClassStr,
+		ID:                    cls.ID,
+		TeacherSubjectClassID: cls.TeacherSubjectClassID,
+		SubjectID:             cls.SubjectID,
+		Name:                  cls.Name,
+		Major:                 cls.Major,
+		Enrolled:              cls.Enrolled,
+		TotalStudents:         cls.Enrolled,
+		TotalStudentsCamel:    cls.Enrolled,
+		TotalSiswa:            cls.Enrolled,
+		Capacity:              cls.Capacity,
+		Subject:               cls.Subject,
+		Room:                  cls.Room,
+		LogoFileID:            cls.LogoFileID,
+		Logo:                  logoURL,
+		LogoURL:               logoURL,
+		ScheduleDay:           cls.ScheduleDay,
+		ScheduleTime:          startTimeStr,
+		NextClass:             nextClassStr,
 	}
 }
 
@@ -289,4 +295,39 @@ func (s *service) ChangePassword(ctx context.Context, userID string, req ChangeP
 	}
 
 	return s.repo.ChangePassword(ctx, userID, newHash)
+}
+
+func (s *service) GetHomeroomDashboard(ctx context.Context, userID, requestedClassID string) (*HomeroomDashboardResponse, error) {
+	teacherID, err := s.repo.GetTeacherIDByUserID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.GetHomeroomDashboard(ctx, teacherID, requestedClassID)
+}
+
+func (s *service) CreateHomeroomFeedback(ctx context.Context, userID, classID string, req CreateHomeroomFeedbackRequest) (*HomeroomFeedbackDTO, error) {
+	if strings.TrimSpace(req.HomeroomNotes) == "" {
+		return nil, errors.New("catatan wali kelas tidak boleh kosong")
+	}
+	teacherID, err := s.repo.GetTeacherIDByUserID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.CreateHomeroomFeedback(ctx, teacherID, classID, req)
+}
+
+func (s *service) GetNotificationPreferences(ctx context.Context, userID string) (*NotificationPreferencesDTO, error) {
+	teacherID, err := s.repo.GetTeacherIDByUserID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.GetNotificationPreferences(ctx, teacherID)
+}
+
+func (s *service) UpdateNotificationPreferences(ctx context.Context, userID string, req NotificationPreferencesDTO) (*NotificationPreferencesDTO, error) {
+	teacherID, err := s.repo.GetTeacherIDByUserID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.UpdateNotificationPreferences(ctx, teacherID, req)
 }

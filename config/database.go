@@ -8,6 +8,7 @@ type Database struct {
 	User               string
 	Password           string
 	Name               string
+	TLS                string
 	MaxConnections     int
 	MaxIdleConnections int
 }
@@ -21,6 +22,7 @@ func LoadDatabaseConfig() Database {
 		User:               getEnv("DB_USER", "root"),
 		Password:           getEnv("DB_PASSWORD", ""),
 		Name:               getEnv("DB_NAME", "lingualoop"),
+		TLS:                getEnv("DB_TLS", ""),
 		MaxConnections:     maxConn,
 		MaxIdleConnections: maxIdleConn,
 	}

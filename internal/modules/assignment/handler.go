@@ -47,10 +47,12 @@ func (h *Handler) GetClassAssignments(c *gin.Context) {
 		return
 	}
 
+	subjectID := c.Query("subject_id")
+
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 	defer cancel()
 
-	res, err := h.service.GetClassAssignments(ctx, classID, userID, userRole, page, limit)
+	res, err := h.service.GetClassAssignments(ctx, classID, userID, userRole, page, limit, subjectID)
 	if err != nil {
 		handleError(c, err)
 		return
@@ -195,6 +197,28 @@ func (h *Handler) DeleteAssignment(c *gin.Context) {
 	response.Success(c, http.StatusOK, "Tugas/soal berhasil dihapus", nil)
 }
 
+func (h *Handler) UpdateAssignmentStatus(c *gin.Context) {
+	assID := c.Param("id")
+	userID := c.GetString(middleware.CtxUserID)
+	userRole := UserRole(c.GetString(middleware.CtxRole))
+
+	var req UpdateAssignmentStatusRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, "Format status tidak valid", nil)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+
+	res, err := h.service.UpdateAssignmentStatus(ctx, assID, userID, userRole, req.Status)
+	if err != nil {
+		handleError(c, err)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Status tugas berhasil diperbarui", res)
+}
 func (h *Handler) GetAssignmentComments(c *gin.Context) {
 	assID := c.Param("id")
 	userID := c.GetString(middleware.CtxUserID)
@@ -215,56 +239,56 @@ func (h *Handler) GetAssignmentComments(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, http.StatusOK, "Berhasil mengambil komentar tugas/soal", res)
+	response.Success(c, http.StatusOK, "Berhasil mengambil komentar tugas", res)
 }
 
-func (h *Handler) AddAssignmentComment(c *gin.Context) {
+func (h *Handler) AddComment(c *gin.Context) {
 	assID := c.Param("id")
 	userID := c.GetString(middleware.CtxUserID)
 	userRole := UserRole(c.GetString(middleware.CtxRole))
 
 	var req CreateCommentRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		response.Error(c, http.StatusBadRequest, "Format komentar tidak valid", nil)
+		response.Error(c, http.StatusBadRequest, "Format input komentar tidak valid", nil)
 		return
 	}
 
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 	defer cancel()
 
-	res, err := h.service.AddAssignmentComment(ctx, assID, userID, userRole, req)
+	res, err := h.service.AddComment(ctx, assID, userID, userRole, req)
 	if err != nil {
 		handleError(c, err)
 		return
 	}
 
-	response.Success(c, http.StatusCreated, "Komentar berhasil ditambahkan", res)
+	response.Success(c, http.StatusCreated, "Komentar tugas berhasil ditambahkan", res)
 }
 
-func (h *Handler) UpdateAssignmentComment(c *gin.Context) {
+func (h *Handler) UpdateComment(c *gin.Context) {
 	commentID := c.Param("commentId")
 	userID := c.GetString(middleware.CtxUserID)
 	userRole := UserRole(c.GetString(middleware.CtxRole))
 
 	var req UpdateCommentRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		response.Error(c, http.StatusBadRequest, "Format komentar tidak valid", nil)
+		response.Error(c, http.StatusBadRequest, "Format input komentar tidak valid", nil)
 		return
 	}
 
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 	defer cancel()
 
-	res, err := h.service.UpdateAssignmentComment(ctx, commentID, userID, userRole, req)
+	res, err := h.service.UpdateComment(ctx, commentID, userID, userRole, req.Content)
 	if err != nil {
 		handleError(c, err)
 		return
 	}
 
-	response.Success(c, http.StatusOK, "Komentar berhasil diperbarui", res)
+	response.Success(c, http.StatusOK, "Komentar tugas berhasil diperbarui", res)
 }
 
-func (h *Handler) DeleteAssignmentComment(c *gin.Context) {
+func (h *Handler) DeleteComment(c *gin.Context) {
 	commentID := c.Param("commentId")
 	userID := c.GetString(middleware.CtxUserID)
 	userRole := UserRole(c.GetString(middleware.CtxRole))
@@ -272,12 +296,12 @@ func (h *Handler) DeleteAssignmentComment(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 	defer cancel()
 
-	if err := h.service.DeleteAssignmentComment(ctx, commentID, userID, userRole); err != nil {
+	if err := h.service.DeleteComment(ctx, commentID, userID, userRole); err != nil {
 		handleError(c, err)
 		return
 	}
 
-	response.Success(c, http.StatusOK, "Komentar berhasil dihapus", nil)
+	response.Success(c, http.StatusOK, "Komentar tugas berhasil dihapus", nil)
 }
 
 func parsePagination(c *gin.Context) (int, int, error) {
@@ -305,7 +329,7 @@ func handleError(c *gin.Context, err error) {
 	case errors.Is(err, ErrAssignmentNotFound), errors.Is(err, ErrAcademicYearNotFound), errors.Is(err, ErrCommentNotFound):
 		response.Error(c, http.StatusNotFound, err.Error(), nil)
 
-	case errors.Is(err, ErrInvalidAssignmentTitle), errors.Is(err, ErrInvalidDeadline), errors.Is(err, ErrAcademicYearInvalid), errors.Is(err, ErrSubjectRequired), errors.Is(err, ErrInvalidPassingScore), errors.Is(err, ErrInvalidQuestionText), errors.Is(err, ErrInvalidQuestionType), errors.Is(err, ErrInvalidQuestionOptions), errors.Is(err, ErrInvalidCorrectAnswer), errors.Is(err, ErrInvalidQuestionPoints):
+	case errors.Is(err, ErrInvalidAssignmentTitle), errors.Is(err, ErrInvalidDeadline), errors.Is(err, ErrAcademicYearInvalid), errors.Is(err, ErrSubjectRequired), errors.Is(err, ErrInvalidPassingScore), errors.Is(err, ErrInvalidQuestionText), errors.Is(err, ErrInvalidQuestionType), errors.Is(err, ErrInvalidQuestionOptions), errors.Is(err, ErrInvalidCorrectAnswer), errors.Is(err, ErrInvalidQuestionPoints), errors.Is(err, ErrInvalidCommentContent), errors.Is(err, ErrInvalidParentComment), errors.Is(err, ErrInvalidStatus):
 		response.Error(c, http.StatusBadRequest, err.Error(), nil)
 
 	default:

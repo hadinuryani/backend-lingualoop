@@ -41,6 +41,9 @@ func (m *mockRepository) FindProvinceByID(ctx context.Context, id int) (*Provinc
 	}
 	return nil, ErrProvinceNotFound
 }
+func (m *mockRepository) FindAllCities(ctx context.Context, search string) ([]*CityResponse, error) {
+	return m.cities, m.citiesErr
+}
 func (m *mockRepository) FindCitiesByProvinceID(ctx context.Context, provinceID int, search string) ([]*CityResponse, error) {
 	return m.cities, m.citiesErr
 }

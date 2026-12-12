@@ -18,11 +18,12 @@ func RegisterRoute(router *gin.RouterGroup, db *sql.DB) {
 	// Single Assignment Routes
 	router.GET("/assignments/:id", handler.GetAssignmentByID)
 	router.PUT("/assignments/:id", handler.UpdateAssignment)
+	router.PATCH("/assignments/:id/status", handler.UpdateAssignmentStatus)
 	router.DELETE("/assignments/:id", handler.DeleteAssignment)
 
-	// Comment Routes
+	// Assignment Comments
 	router.GET("/assignments/:id/comments", handler.GetAssignmentComments)
-	router.POST("/assignments/:id/comments", handler.AddAssignmentComment)
-	router.PUT("/assignments/comments/:commentId", handler.UpdateAssignmentComment)
-	router.DELETE("/assignments/comments/:commentId", handler.DeleteAssignmentComment)
+	router.POST("/assignments/:id/comments", handler.AddComment)
+	router.PUT("/assignments/comments/:commentId", handler.UpdateComment)
+	router.DELETE("/assignments/comments/:commentId", handler.DeleteComment)
 }

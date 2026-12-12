@@ -5,7 +5,7 @@ import (
 )
 
 type Service interface {
-	GetClassGradebook(ctx context.Context, classID, userID string, userRole UserRole) (*ClassGradebookResponse, error)
+	GetClassGradebook(ctx context.Context, classID, userID string, userRole UserRole, subjectID ...string) (*ClassGradebookResponse, error)
 	GetAssignmentSubmissions(ctx context.Context, assignmentID, userID string, userRole UserRole, page, limit int, statusFilter string) (*PaginatedSubmissionsResponse, error)
 	GetSubmissionByID(ctx context.Context, submissionID, userID string, userRole UserRole) (*SubmissionDetailResponse, error)
 	GradeSubmission(ctx context.Context, submissionID, teacherUserID string, userRole UserRole, req GradeSubmissionRequest) (*SubmissionDetailResponse, error)
@@ -20,7 +20,7 @@ func NewService(repo Repository) Service {
 	return &service{repo: repo}
 }
 
-func (s *service) GetClassGradebook(ctx context.Context, classID, userID string, userRole UserRole) (*ClassGradebookResponse, error) {
+func (s *service) GetClassGradebook(ctx context.Context, classID, userID string, userRole UserRole, subjectID ...string) (*ClassGradebookResponse, error) {
 	hasAccess, err := s.repo.CheckClassAccess(ctx, userID, userRole, classID)
 	if err != nil {
 		return nil, err
@@ -29,7 +29,7 @@ func (s *service) GetClassGradebook(ctx context.Context, classID, userID string,
 		return nil, ErrUnauthorizedAccess
 	}
 
-	return s.repo.GetClassGradebook(ctx, classID)
+	return s.repo.GetClassGradebook(ctx, classID, subjectID...)
 }
 
 func (s *service) GetAssignmentSubmissions(ctx context.Context, assignmentID, userID string, userRole UserRole, page, limit int, statusFilter string) (*PaginatedSubmissionsResponse, error) {

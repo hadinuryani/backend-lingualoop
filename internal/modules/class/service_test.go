@@ -73,29 +73,32 @@ func (m *mockRepository) Update(ctx context.Context, class *Class) error {
 func (m *mockRepository) Delete(ctx context.Context, id string) error {
 	return m.deleteErr
 }
-func (m *mockRepository) FindTSCByClassID(ctx context.Context, classID string) ([]TeacherSubjectClassResponse, error) {
-	return nil, nil
+func (m *mockRepository) GetStudentCounts(ctx context.Context) (map[string]int, error) {
+	return map[string]int{}, nil
 }
-func (m *mockRepository) CreateTSC(ctx context.Context, id, teacherID, subjectID, classID, academicYearID, classroom, status string) (*TeacherSubjectClassResponse, error) {
-	return nil, nil
+func (m *mockRepository) CheckClassReadAccess(ctx context.Context, userID, userRole, classID string) (bool, error) {
+	return true, nil
 }
-func (m *mockRepository) DeleteTSC(ctx context.Context, id string) error {
-	return nil
+func (m *mockRepository) GetStudentsInClass(ctx context.Context, classID string) ([]*ClassStudentResponse, error) {
+	return []*ClassStudentResponse{}, nil
 }
-func (m *mockRepository) CheckTSCDuplicate(ctx context.Context, subjectID, classID, academicYearID string) (bool, error) {
-	return false, nil
-}
-func (m *mockRepository) FindStudentsByClassID(ctx context.Context, classID string) ([]StudentClassResponse, error) {
-	return nil, nil
-}
-func (m *mockRepository) AddStudentToClass(ctx context.Context, id, studentID, classID, academicYearID string) (*StudentClassResponse, error) {
-	return nil, nil
+func (m *mockRepository) AddStudentToClass(ctx context.Context, classID, studentID, academicYearID string) (*ClassStudentResponse, error) {
+	return &ClassStudentResponse{}, nil
 }
 func (m *mockRepository) RemoveStudentFromClass(ctx context.Context, classID, studentID string) error {
 	return nil
 }
-func (m *mockRepository) GetStudentCounts(ctx context.Context) (map[string]int, error) {
-	return nil, nil
+func (m *mockRepository) ImportStudentsByNIS(ctx context.Context, classID, academicYearID string, rows []ImportClassStudentsRow) (*ImportClassStudentsResponse, error) {
+	return &ImportClassStudentsResponse{}, nil
+}
+func (m *mockRepository) GetTeacherSubjectsInClass(ctx context.Context, classID string) ([]*ClassTeacherSubjectResponse, error) {
+	return []*ClassTeacherSubjectResponse{}, nil
+}
+func (m *mockRepository) AddTeacherSubjectToClass(ctx context.Context, classID string, req AddTeacherSubjectRequest) (*ClassTeacherSubjectResponse, error) {
+	return &ClassTeacherSubjectResponse{}, nil
+}
+func (m *mockRepository) RemoveTeacherSubjectFromClass(ctx context.Context, classID, assignmentID string) error {
+	return nil
 }
 
 // Helper

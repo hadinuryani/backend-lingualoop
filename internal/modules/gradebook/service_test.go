@@ -32,7 +32,7 @@ func (m *mockRepository) CheckClassAccess(ctx context.Context, userID string, us
 func (m *mockRepository) CheckAssignmentAccess(ctx context.Context, userID string, userRole UserRole, assignmentID string) (bool, error) {
 	return m.assignmentAccess, m.assignmentAccessErr
 }
-func (m *mockRepository) GetClassGradebook(ctx context.Context, classID string) (*ClassGradebookResponse, error) {
+func (m *mockRepository) GetClassGradebook(ctx context.Context, classID string, subjectID ...string) (*ClassGradebookResponse, error) {
 	return m.gradebookRes, m.gradebookErr
 }
 func (m *mockRepository) GetAssignmentSubmissions(ctx context.Context, assignmentID string, pagination Pagination, statusFilter string) ([]SubmissionDetailResponse, int, error) {

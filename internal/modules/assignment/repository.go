@@ -13,20 +13,21 @@ import (
 
 type Repository interface {
 	CheckClassAccess(ctx context.Context, userID string, userRole UserRole, classID string) (bool, error)
-	GetAssignmentsByClassID(ctx context.Context, classID, userID string, userRole UserRole, pagination Pagination) ([]AssignmentResponse, int, error)
+	GetAssignmentsByClassID(ctx context.Context, classID, userID string, userRole UserRole, pagination Pagination, subjectID ...string) ([]AssignmentResponse, int, error)
 	GetAssignmentByID(ctx context.Context, assignmentID, userID string, userRole UserRole) (*AssignmentResponse, error)
 
 	CreateAssignment(ctx context.Context, classID, userID string, req CreateAssignmentRequest) (*AssignmentResponse, error)
 	UpdateAssignment(ctx context.Context, assignmentID, userID string, userRole UserRole, req UpdateAssignmentRequest) (*AssignmentResponse, error)
+	UpdateAssignmentStatus(ctx context.Context, assignmentID, userID string, userRole UserRole, status string) (*AssignmentResponse, error)
 	DeleteAssignment(ctx context.Context, assignmentID, userID string, userRole UserRole) error
 
 	GetAssignmentClassID(ctx context.Context, assignmentID string) (string, error)
-	AddComment(ctx context.Context, assignmentID, userID string, req CreateCommentRequest) (*CommentDTO, error)
-	ValidateCommentParent(ctx context.Context, assignmentID, parentID string) (bool, error)
-	GetCommentByID(ctx context.Context, commentID string) (*CommentDTO, error)
 	GetPaginatedCommentsByAssignmentID(ctx context.Context, assignmentID string, pagination Pagination) ([]CommentDTO, int, error)
-	UpdateComment(ctx context.Context, commentID, userID string, userRole UserRole, req UpdateCommentRequest) (*CommentDTO, error)
-	DeleteComment(ctx context.Context, commentID, userID string, userRole UserRole) error
+	GetCommentByID(ctx context.Context, commentID string) (*CommentDTO, error)
+	ValidateCommentParent(ctx context.Context, assignmentID, parentID string) (bool, error)
+	AddComment(ctx context.Context, assignmentID, userID string, req CreateCommentRequest) (*CommentDTO, error)
+	UpdateComment(ctx context.Context, commentID, content string) (*CommentDTO, error)
+	DeleteComment(ctx context.Context, commentID string) error
 }
 
 type repository struct {
@@ -84,7 +85,12 @@ func (r *repository) CheckClassAccess(ctx context.Context, userID string, userRo
 	return false, nil
 }
 
-func (r *repository) GetAssignmentsByClassID(ctx context.Context, classID, userID string, userRole UserRole, pagination Pagination) ([]AssignmentResponse, int, error) {
+func (r *repository) GetAssignmentsByClassID(ctx context.Context, classID, userID string, userRole UserRole, pagination Pagination, subjectID ...string) ([]AssignmentResponse, int, error) {
+	subjFilter := ""
+	if len(subjectID) > 0 {
+		subjFilter = subjectID[0]
+	}
+
 	// Scalable List Query: Fetch assignments & questions count without loading full question payloads
 	query := `
 		SELECT 
@@ -112,6 +118,11 @@ func (r *repository) GetAssignmentsByClassID(ctx context.Context, classID, userI
 
 	var args []any
 	args = append(args, classID)
+
+	if subjFilter != "" {
+		query += ` AND a.subject_id = ?`
+		args = append(args, subjFilter)
+	}
 
 	if userRole == RoleStudent {
 		query += `

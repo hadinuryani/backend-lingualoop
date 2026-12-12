@@ -18,4 +18,8 @@ func RegisterRoute(router *gin.RouterGroup, db *sql.DB, store storage.Storage) {
 	router.GET("/profile", handler.GetProfile)
 	router.PUT("/profile", handler.UpdateProfile)
 	router.POST("/change-password", handler.ChangePassword)
+	router.GET("/homeroom", handler.GetHomeroomDashboard)
+	router.POST("/homeroom/:classId/feedback", handler.CreateHomeroomFeedback)
+	router.GET("/notifications", handler.GetNotificationPreferences)
+	router.PUT("/notifications", handler.UpdateNotificationPreferences)
 }

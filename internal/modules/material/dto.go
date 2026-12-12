@@ -75,6 +75,7 @@ type PaginatedMaterialsResponse struct {
 }
 
 type CreateMaterialRequest struct {
+	SubjectID   string            `json:"subjectId,omitempty"`
 	Title       string            `json:"title" binding:"required"`
 	Topic       string            `json:"topic"`
 	Description string            `json:"description"`
@@ -89,11 +90,13 @@ type UpdateMaterialRequest struct {
 }
 
 type RenameTopicRequest struct {
-	OldTopic string `json:"oldTopic" binding:"required"`
-	NewTopic string `json:"newTopic" binding:"required"`
+	SubjectID string `json:"subjectId,omitempty"`
+	OldTopic  string `json:"oldTopic" binding:"required"`
+	NewTopic  string `json:"newTopic" binding:"required"`
 }
 
 // CreateTopicRequest is the request body for creating a new topic
 type CreateTopicRequest struct {
-	Name string `json:"name" binding:"required"`
+	SubjectID string `json:"subjectId,omitempty"`
+	Name      string `json:"name" binding:"required"`
 }

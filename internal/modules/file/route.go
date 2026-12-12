@@ -17,7 +17,6 @@ func RegisterRoute(router *gin.RouterGroup, db *sql.DB, store storage.Storage) {
 	}
 }
 
-// RegisterAuthenticatedRoute registers file upload endpoints accessible by any authenticated user (teacher, student, admin)
 func RegisterAuthenticatedRoute(router *gin.RouterGroup, db *sql.DB, store storage.Storage) {
 	repo := NewRepository(db)
 	service := NewService(repo, store)

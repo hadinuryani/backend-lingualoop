@@ -6,7 +6,7 @@ import (
 )
 
 type Service interface {
-	GetClassMaterials(ctx context.Context, classID, userID string, userRole UserRole, page, limit int) (*PaginatedMaterialsResponse, error)
+	GetClassMaterials(ctx context.Context, classID, userID string, userRole UserRole, page, limit int, subjectID ...string) (*PaginatedMaterialsResponse, error)
 	GetMaterialByID(ctx context.Context, materialID, userID string, userRole UserRole) (*MaterialResponse, error)
 	CreateMaterial(ctx context.Context, classID, userID string, userRole UserRole, req CreateMaterialRequest) (*MaterialResponse, error)
 	UpdateMaterial(ctx context.Context, materialID, userID string, userRole UserRole, req UpdateMaterialRequest) (*MaterialResponse, error)
@@ -25,7 +25,7 @@ func NewService(repo Repository) Service {
 	return &service{repo: repo}
 }
 
-func (s *service) GetClassMaterials(ctx context.Context, classID, userID string, userRole UserRole, page, limit int) (*PaginatedMaterialsResponse, error) {
+func (s *service) GetClassMaterials(ctx context.Context, classID, userID string, userRole UserRole, page, limit int, subjectID ...string) (*PaginatedMaterialsResponse, error) {
 	pagination := NormalizePagination(page, limit)
 
 	hasAccess, err := s.repo.CheckClassAccess(ctx, userID, userRole, classID)
@@ -36,12 +36,12 @@ func (s *service) GetClassMaterials(ctx context.Context, classID, userID string,
 		return nil, ErrUnauthorizedAccess
 	}
 
-	data, total, err := s.repo.GetMaterialsByClassID(ctx, classID, pagination)
+	data, total, err := s.repo.GetMaterialsByClassID(ctx, classID, pagination, subjectID...)
 	if err != nil {
 		return nil, err
 	}
 
-	topics, err := s.repo.GetClassTopics(ctx, classID)
+	topics, err := s.repo.GetClassTopics(ctx, classID, subjectID...)
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +168,7 @@ func (s *service) CreateTopic(ctx context.Context, classID, userID string, userR
 		return nil, ErrDefaultTopicProtected
 	}
 
-	exists, err := s.repo.TopicExists(ctx, classID, name)
+	exists, err := s.repo.TopicExists(ctx, classID, name, req.SubjectID)
 	if err != nil {
 		return nil, err
 	}
@@ -176,7 +176,7 @@ func (s *service) CreateTopic(ctx context.Context, classID, userID string, userR
 		return nil, ErrTopicAlreadyExists
 	}
 
-	return s.repo.CreateTopic(ctx, classID, name)
+	return s.repo.CreateTopic(ctx, classID, name, req.SubjectID)
 }
 
 func (s *service) RenameTopic(ctx context.Context, classID, userID string, userRole UserRole, req RenameTopicRequest) error {
@@ -200,7 +200,7 @@ func (s *service) RenameTopic(ctx context.Context, classID, userID string, userR
 	}
 
 	// Check if new name already exists
-	exists, err := s.repo.TopicExists(ctx, classID, newTopic)
+	exists, err := s.repo.TopicExists(ctx, classID, newTopic, req.SubjectID)
 	if err != nil {
 		return err
 	}

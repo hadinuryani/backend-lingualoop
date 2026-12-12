@@ -173,3 +173,86 @@ func (h *Handler) ChangePassword(c *gin.Context) {
 
 	response.Success(c, http.StatusOK, "Berhasil memperbarui kata sandi Anda", nil)
 }
+
+func (h *Handler) GetHomeroomDashboard(c *gin.Context) {
+	userID := c.GetString(middleware.CtxUserID)
+	if userID == "" {
+		response.Error(c, http.StatusUnauthorized, "User ID tidak ditemukan di context", nil)
+		return
+	}
+	classID := c.Query("class_id")
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+	defer cancel()
+
+	res, err := h.service.GetHomeroomDashboard(ctx, userID, classID)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, err.Error(), nil)
+		return
+	}
+	response.Success(c, http.StatusOK, "Berhasil mengambil data wali kelas", res)
+}
+
+func (h *Handler) CreateHomeroomFeedback(c *gin.Context) {
+	userID := c.GetString(middleware.CtxUserID)
+	if userID == "" {
+		response.Error(c, http.StatusUnauthorized, "User ID tidak ditemukan di context", nil)
+		return
+	}
+	classID := c.Param("classId")
+
+	var req CreateHomeroomFeedbackRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, "Format catatan wali kelas tidak valid: "+err.Error(), nil)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+
+	res, err := h.service.CreateHomeroomFeedback(ctx, userID, classID, req)
+	if err != nil {
+		response.Error(c, http.StatusBadRequest, err.Error(), nil)
+		return
+	}
+	response.Success(c, http.StatusCreated, "Catatan wali kelas berhasil disimpan", res)
+}
+
+func (h *Handler) GetNotificationPreferences(c *gin.Context) {
+	userID := c.GetString(middleware.CtxUserID)
+	if userID == "" {
+		response.Error(c, http.StatusUnauthorized, "User ID tidak ditemukan di context", nil)
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+
+	res, err := h.service.GetNotificationPreferences(ctx, userID)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, err.Error(), nil)
+		return
+	}
+	response.Success(c, http.StatusOK, "Berhasil mengambil preferensi notifikasi", res)
+}
+
+func (h *Handler) UpdateNotificationPreferences(c *gin.Context) {
+	userID := c.GetString(middleware.CtxUserID)
+	if userID == "" {
+		response.Error(c, http.StatusUnauthorized, "User ID tidak ditemukan di context", nil)
+		return
+	}
+	var req NotificationPreferencesDTO
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, "Format preferensi notifikasi tidak valid", nil)
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+
+	res, err := h.service.UpdateNotificationPreferences(ctx, userID, req)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, err.Error(), nil)
+		return
+	}
+	response.Success(c, http.StatusOK, "Preferensi notifikasi berhasil disimpan", res)
+}

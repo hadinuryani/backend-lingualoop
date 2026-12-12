@@ -47,10 +47,12 @@ func (h *Handler) GetClassAnnouncements(c *gin.Context) {
 		return
 	}
 
+	subjectID := c.Query("subject_id")
+
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
 	defer cancel()
 
-	res, err := h.service.GetClassAnnouncements(ctx, classID, userID, userRole, page, limit)
+	res, err := h.service.GetClassAnnouncements(ctx, classID, userID, userRole, page, limit, subjectID)
 	if err != nil {
 		handleError(c, err)
 		return
@@ -300,6 +302,29 @@ func (h *Handler) DeleteComment(c *gin.Context) {
 	}
 
 	response.Success(c, http.StatusOK, "Komentar berhasil dihapus", nil)
+}
+
+func (h *Handler) UpdateComment(c *gin.Context) {
+	commentID := c.Param("commentId")
+	userID := c.GetString(middleware.CtxUserID)
+	userRole := UserRole(c.GetString(middleware.CtxRole))
+
+	var req CreateCommentRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, "Format input tidak valid", nil)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+
+	updated, err := h.service.UpdateComment(ctx, commentID, userID, userRole, req.Content)
+	if err != nil {
+		handleError(c, err)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "Komentar berhasil diperbarui", updated)
 }
 
 // VotePoll memberikan suara / vote pada polling pengumuman

@@ -88,7 +88,7 @@ func sampleMajor() *Major {
 
 func TestGetAll_Success(t *testing.T) {
 	mj := sampleMajor()
-	svc := NewService(&mockRepository{majors: []*Major{mj}}, &mockStorage{})
+	svc := NewService(&mockRepository{majors: []*Major{mj}}, nil, &mockStorage{})
 
 	res, err := svc.GetAll(context.Background())
 	if err != nil {
@@ -106,7 +106,7 @@ func TestGetAll_Success(t *testing.T) {
 }
 
 func TestGetAll_Empty(t *testing.T) {
-	svc := NewService(&mockRepository{majors: nil}, nil)
+	svc := NewService(&mockRepository{majors: nil}, nil, nil)
 
 	res, err := svc.GetAll(context.Background())
 	if err != nil {
@@ -118,7 +118,7 @@ func TestGetAll_Empty(t *testing.T) {
 }
 
 func TestGetAll_DatabaseError(t *testing.T) {
-	svc := NewService(&mockRepository{findAllErr: errors.New("db error")}, nil)
+	svc := NewService(&mockRepository{findAllErr: errors.New("db error")}, nil, nil)
 
 	_, err := svc.GetAll(context.Background())
 	if !errors.Is(err, ErrSystemFail) {
@@ -130,7 +130,7 @@ func TestCreate_Success(t *testing.T) {
 	svc := NewService(&mockRepository{
 		majorByCode: nil,
 		majorByName: nil,
-	}, nil)
+	}, nil, nil)
 
 	req := MajorRequest{
 		Code:        " ipa ", // lowercase & padded
@@ -150,7 +150,7 @@ func TestCreate_Success(t *testing.T) {
 func TestCreate_DuplicateCode(t *testing.T) {
 	svc := NewService(&mockRepository{
 		majorByCode: sampleMajor(),
-	}, nil)
+	}, nil, nil)
 
 	req := MajorRequest{
 		Code: "IPA",
@@ -167,7 +167,7 @@ func TestCreate_DuplicateName(t *testing.T) {
 	svc := NewService(&mockRepository{
 		majorByCode: nil,
 		majorByName: sampleMajor(),
-	}, nil)
+	}, nil, nil)
 
 	req := MajorRequest{
 		Code: "IPS",
@@ -186,7 +186,7 @@ func TestUpdate_Success(t *testing.T) {
 		major:       mj,
 		majorByCode: nil,
 		majorByName: nil,
-	}, nil)
+	}, nil, nil)
 
 	req := MajorRequest{
 		Code: "IPA", // unchanged
@@ -203,7 +203,7 @@ func TestUpdate_Success(t *testing.T) {
 }
 
 func TestUpdate_NotFound(t *testing.T) {
-	svc := NewService(&mockRepository{findByIDErr: ErrMajorNotFound}, nil)
+	svc := NewService(&mockRepository{findByIDErr: ErrMajorNotFound}, nil, nil)
 
 	_, err := svc.Update(context.Background(), "nonexistent", MajorRequest{Code: "IPA", Name: "IPA"})
 	if !errors.Is(err, ErrMajorNotFound) {
@@ -212,7 +212,7 @@ func TestUpdate_NotFound(t *testing.T) {
 }
 
 func TestDelete_Success(t *testing.T) {
-	svc := NewService(&mockRepository{}, nil)
+	svc := NewService(&mockRepository{}, nil, nil)
 
 	err := svc.Delete(context.Background(), "major-1")
 	if err != nil {
@@ -221,7 +221,7 @@ func TestDelete_Success(t *testing.T) {
 }
 
 func TestDelete_NotFound(t *testing.T) {
-	svc := NewService(&mockRepository{deleteErr: ErrMajorNotFound}, nil)
+	svc := NewService(&mockRepository{deleteErr: ErrMajorNotFound}, nil, nil)
 
 	err := svc.Delete(context.Background(), "nonexistent")
 	if !errors.Is(err, ErrMajorNotFound) {

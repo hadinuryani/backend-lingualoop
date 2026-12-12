@@ -26,7 +26,7 @@ func (m *mockRepository) CheckClassAccess(ctx context.Context, userID string, us
 	return m.hasAccess, m.accessErr
 }
 
-func (m *mockRepository) GetAssignmentsByClassID(ctx context.Context, classID, userID string, userRole UserRole, pagination Pagination) ([]AssignmentResponse, int, error) {
+func (m *mockRepository) GetAssignmentsByClassID(ctx context.Context, classID, userID string, userRole UserRole, pagination Pagination, subjectID ...string) ([]AssignmentResponse, int, error) {
 	return m.assignments, m.total, m.assignmentsErr
 }
 
@@ -56,6 +56,30 @@ func (m *mockRepository) UpdateAssignment(ctx context.Context, assignmentID, use
 
 func (m *mockRepository) DeleteAssignment(ctx context.Context, assignmentID, userID string, userRole UserRole) error {
 	return m.deleteErr
+}
+func (m *mockRepository) UpdateAssignmentStatus(ctx context.Context, assignmentID, userID string, userRole UserRole, status string) (*AssignmentResponse, error) {
+	return m.updateAssignmentRes, nil
+}
+func (m *mockRepository) GetAssignmentClassID(ctx context.Context, assignmentID string) (string, error) {
+	return "class-1", nil
+}
+func (m *mockRepository) GetPaginatedCommentsByAssignmentID(ctx context.Context, assignmentID string, pagination Pagination) ([]CommentDTO, int, error) {
+	return []CommentDTO{}, 0, nil
+}
+func (m *mockRepository) GetCommentByID(ctx context.Context, commentID string) (*CommentDTO, error) {
+	return nil, ErrCommentNotFound
+}
+func (m *mockRepository) ValidateCommentParent(ctx context.Context, assignmentID, parentID string) (bool, error) {
+	return true, nil
+}
+func (m *mockRepository) AddComment(ctx context.Context, assignmentID, userID string, req CreateCommentRequest) (*CommentDTO, error) {
+	return &CommentDTO{}, nil
+}
+func (m *mockRepository) UpdateComment(ctx context.Context, commentID, content string) (*CommentDTO, error) {
+	return &CommentDTO{}, nil
+}
+func (m *mockRepository) DeleteComment(ctx context.Context, commentID string) error {
+	return nil
 }
 
 // Helper & Query Helper Tests
@@ -119,7 +143,7 @@ func TestNewAuthorDTO(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.role, func(t *testing.T) {
-			dto := newAuthorDTO("user-1", "Budi", tt.role)
+			dto := newAuthorDTO("user-1", "Budi", tt.role, "")
 			if dto.Role != tt.want {
 				t.Errorf("newAuthorDTO role = %q, want %q", dto.Role, tt.want)
 			}

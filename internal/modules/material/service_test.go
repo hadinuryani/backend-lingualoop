@@ -34,7 +34,7 @@ type mockRepository struct {
 func (m *mockRepository) CheckClassAccess(ctx context.Context, userID string, userRole UserRole, classID string) (bool, error) {
 	return m.classAccess, m.classAccessErr
 }
-func (m *mockRepository) GetMaterialsByClassID(ctx context.Context, classID string, pagination Pagination) ([]MaterialResponse, int, error) {
+func (m *mockRepository) GetMaterialsByClassID(ctx context.Context, classID string, pagination Pagination, subjectID ...string) ([]MaterialResponse, int, error) {
 	return m.materials, m.totalMaterials, m.materialsErr
 }
 func (m *mockRepository) GetMaterialByID(ctx context.Context, materialID string) (*MaterialResponse, error) {
@@ -46,7 +46,7 @@ func (m *mockRepository) GetMaterialByID(ctx context.Context, materialID string)
 	}
 	return nil, ErrMaterialNotFound
 }
-func (m *mockRepository) GetClassTopics(ctx context.Context, classID string) ([]TopicResponse, error) {
+func (m *mockRepository) GetClassTopics(ctx context.Context, classID string, subjectID ...string) ([]TopicResponse, error) {
 	return m.topics, m.topicsErr
 }
 func (m *mockRepository) CreateMaterial(ctx context.Context, classID, userID string, req CreateMaterialRequest) (*MaterialResponse, error) {
@@ -64,13 +64,13 @@ func (m *mockRepository) UpdateMaterial(ctx context.Context, materialID string, 
 func (m *mockRepository) DeleteMaterial(ctx context.Context, materialID string) error {
 	return m.deleteMatErr
 }
-func (m *mockRepository) CreateTopic(ctx context.Context, classID, name string) (*TopicResponse, error) {
+func (m *mockRepository) CreateTopic(ctx context.Context, classID, name string, subjectID ...string) (*TopicResponse, error) {
 	if m.createTopicErr != nil {
 		return nil, m.createTopicErr
 	}
 	return m.createTopicRes, nil
 }
-func (m *mockRepository) TopicExists(ctx context.Context, classID, name string) (bool, error) {
+func (m *mockRepository) TopicExists(ctx context.Context, classID, name string, subjectID ...string) (bool, error) {
 	return m.topicExists, m.topicExistsErr
 }
 func (m *mockRepository) RenameTopic(ctx context.Context, classID, oldTopic, newTopic string) error {

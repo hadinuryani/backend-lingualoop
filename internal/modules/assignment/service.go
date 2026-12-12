@@ -8,16 +8,17 @@ import (
 )
 
 type Service interface {
-	GetClassAssignments(ctx context.Context, classID, userID string, userRole UserRole, page, limit int) (*PaginatedAssignmentsResponse, error)
+	GetClassAssignments(ctx context.Context, classID, userID string, userRole UserRole, page, limit int, subjectID ...string) (*PaginatedAssignmentsResponse, error)
 	GetAssignmentByID(ctx context.Context, assignmentID, userID string, userRole UserRole) (*AssignmentResponse, error)
 	CreateAssignment(ctx context.Context, classID, userID string, userRole UserRole, req CreateAssignmentRequest) (*AssignmentResponse, error)
 	UpdateAssignment(ctx context.Context, assignmentID, userID string, userRole UserRole, req UpdateAssignmentRequest) (*AssignmentResponse, error)
+	UpdateAssignmentStatus(ctx context.Context, assignmentID, userID string, userRole UserRole, status string) (*AssignmentResponse, error)
 	DeleteAssignment(ctx context.Context, assignmentID, userID string, userRole UserRole) error
 
 	GetAssignmentComments(ctx context.Context, assignmentID, userID string, userRole UserRole, page, limit int) (*PaginatedCommentsResponse, error)
-	AddAssignmentComment(ctx context.Context, assignmentID, userID string, userRole UserRole, req CreateCommentRequest) (*CommentDTO, error)
-	UpdateAssignmentComment(ctx context.Context, commentID, userID string, userRole UserRole, req UpdateCommentRequest) (*CommentDTO, error)
-	DeleteAssignmentComment(ctx context.Context, commentID, userID string, userRole UserRole) error
+	AddComment(ctx context.Context, assignmentID, userID string, userRole UserRole, req CreateCommentRequest) (*CommentDTO, error)
+	UpdateComment(ctx context.Context, commentID, userID string, userRole UserRole, content string) (*CommentDTO, error)
+	DeleteComment(ctx context.Context, commentID, userID string, userRole UserRole) error
 }
 
 type service struct {
@@ -33,7 +34,7 @@ func NewService(repo Repository) Service {
 	return &service{repo: repo, loc: loc}
 }
 
-func (s *service) GetClassAssignments(ctx context.Context, classID, userID string, userRole UserRole, page, limit int) (*PaginatedAssignmentsResponse, error) {
+func (s *service) GetClassAssignments(ctx context.Context, classID, userID string, userRole UserRole, page, limit int, subjectID ...string) (*PaginatedAssignmentsResponse, error) {
 	pagination := NormalizePagination(page, limit)
 
 	hasAccess, err := s.repo.CheckClassAccess(ctx, userID, userRole, classID)
@@ -44,7 +45,7 @@ func (s *service) GetClassAssignments(ctx context.Context, classID, userID strin
 		return nil, ErrUnauthorizedAccess
 	}
 
-	data, total, err := s.repo.GetAssignmentsByClassID(ctx, classID, userID, userRole, pagination)
+	data, total, err := s.repo.GetAssignmentsByClassID(ctx, classID, userID, userRole, pagination, subjectID...)
 	if err != nil {
 		return nil, err
 	}
@@ -119,86 +120,6 @@ func (s *service) DeleteAssignment(ctx context.Context, assignmentID, userID str
 	}
 
 	return s.repo.DeleteAssignment(ctx, assignmentID, userID, userRole)
-}
-
-func (s *service) GetAssignmentComments(ctx context.Context, assignmentID, userID string, userRole UserRole, page, limit int) (*PaginatedCommentsResponse, error) {
-	classID, err := s.repo.GetAssignmentClassID(ctx, assignmentID)
-	if err != nil {
-		return nil, err
-	}
-
-	hasAccess, err := s.repo.CheckClassAccess(ctx, userID, userRole, classID)
-	if err != nil {
-		return nil, err
-	}
-	if !hasAccess {
-		return nil, ErrUnauthorizedAccess
-	}
-
-	pagination := NormalizePagination(page, limit)
-	comments, total, err := s.repo.GetPaginatedCommentsByAssignmentID(ctx, assignmentID, pagination)
-	if err != nil {
-		return nil, err
-	}
-
-	totalPages := 0
-	if total > 0 {
-		totalPages = (total + pagination.Limit - 1) / pagination.Limit
-	}
-
-	return &PaginatedCommentsResponse{
-		Data:       comments,
-		Page:       pagination.Page,
-		Limit:      pagination.Limit,
-		Total:      total,
-		TotalPages: totalPages,
-	}, nil
-}
-
-func (s *service) AddAssignmentComment(ctx context.Context, assignmentID, userID string, userRole UserRole, req CreateCommentRequest) (*CommentDTO, error) {
-	classID, err := s.repo.GetAssignmentClassID(ctx, assignmentID)
-	if err != nil {
-		return nil, err
-	}
-
-	hasAccess, err := s.repo.CheckClassAccess(ctx, userID, userRole, classID)
-	if err != nil {
-		return nil, err
-	}
-	if !hasAccess {
-		return nil, ErrUnauthorizedAccess
-	}
-
-	req.Content = strings.TrimSpace(req.Content)
-	if req.Content == "" {
-		return nil, fmt.Errorf("konten komentar tidak boleh kosong")
-	}
-
-	if req.ParentID != nil && *req.ParentID != "" {
-		valid, err := s.repo.ValidateCommentParent(ctx, assignmentID, *req.ParentID)
-		if err != nil {
-			return nil, err
-		}
-		if !valid {
-			return nil, fmt.Errorf("parent comment tidak valid")
-		}
-	} else {
-		req.ParentID = nil
-	}
-
-	return s.repo.AddComment(ctx, assignmentID, userID, req)
-}
-
-func (s *service) UpdateAssignmentComment(ctx context.Context, commentID, userID string, userRole UserRole, req UpdateCommentRequest) (*CommentDTO, error) {
-	req.Content = strings.TrimSpace(req.Content)
-	if req.Content == "" {
-		return nil, fmt.Errorf("konten komentar tidak boleh kosong")
-	}
-	return s.repo.UpdateComment(ctx, commentID, userID, userRole, req)
-}
-
-func (s *service) DeleteAssignmentComment(ctx context.Context, commentID, userID string, userRole UserRole) error {
-	return s.repo.DeleteComment(ctx, commentID, userID, userRole)
 }
 
 // Modularized Request Normalizers & Domain Validation Engine
@@ -464,4 +385,130 @@ func (s *service) parseDeadlineString(deadlineStr string) (*time.Time, error) {
 		}
 	}
 	return nil, ErrInvalidDeadline
+}
+
+func (s *service) UpdateAssignmentStatus(ctx context.Context, assignmentID, userID string, userRole UserRole, status string) (*AssignmentResponse, error) {
+	norm := strings.ToUpper(strings.TrimSpace(status))
+	switch norm {
+	case AssignmentStatusDraft, AssignmentStatusPublished, AssignmentStatusClosed, AssignmentStatusArchived:
+	default:
+		return nil, ErrInvalidStatus
+	}
+	return s.repo.UpdateAssignmentStatus(ctx, assignmentID, userID, userRole, norm)
+}
+
+func (s *service) GetAssignmentComments(ctx context.Context, assignmentID, userID string, userRole UserRole, page, limit int) (*PaginatedCommentsResponse, error) {
+	classID, err := s.repo.GetAssignmentClassID(ctx, assignmentID)
+	if err != nil {
+		return nil, err
+	}
+
+	hasAccess, err := s.repo.CheckClassAccess(ctx, userID, userRole, classID)
+	if err != nil {
+		return nil, err
+	}
+	if !hasAccess {
+		return nil, ErrUnauthorizedAccess
+	}
+
+	pagination := NormalizePagination(page, limit)
+	data, total, err := s.repo.GetPaginatedCommentsByAssignmentID(ctx, assignmentID, pagination)
+	if err != nil {
+		return nil, err
+	}
+
+	totalPages := 0
+	if total > 0 {
+		totalPages = (total + pagination.Limit - 1) / pagination.Limit
+	}
+
+	return &PaginatedCommentsResponse{
+		Data:       data,
+		Page:       pagination.Page,
+		Limit:      pagination.Limit,
+		Total:      total,
+		TotalPages: totalPages,
+	}, nil
+}
+
+func (s *service) AddComment(ctx context.Context, assignmentID, userID string, userRole UserRole, req CreateCommentRequest) (*CommentDTO, error) {
+	classID, err := s.repo.GetAssignmentClassID(ctx, assignmentID)
+	if err != nil {
+		return nil, err
+	}
+
+	hasAccess, err := s.repo.CheckClassAccess(ctx, userID, userRole, classID)
+	if err != nil {
+		return nil, err
+	}
+	if !hasAccess {
+		return nil, ErrUnauthorizedAccess
+	}
+
+	cleanContent := strings.TrimSpace(req.Content)
+	if cleanContent == "" {
+		return nil, ErrInvalidCommentContent
+	}
+	req.Content = cleanContent
+
+	if req.ParentID != nil && strings.TrimSpace(*req.ParentID) != "" {
+		parentID := strings.TrimSpace(*req.ParentID)
+		valid, err := s.repo.ValidateCommentParent(ctx, assignmentID, parentID)
+		if err != nil {
+			return nil, err
+		}
+		if !valid {
+			return nil, ErrInvalidParentComment
+		}
+		req.ParentID = &parentID
+	} else {
+		req.ParentID = nil
+	}
+
+	return s.repo.AddComment(ctx, assignmentID, userID, req)
+}
+
+func (s *service) UpdateComment(ctx context.Context, commentID, userID string, userRole UserRole, content string) (*CommentDTO, error) {
+	cleanContent := strings.TrimSpace(content)
+	if cleanContent == "" {
+		return nil, ErrInvalidCommentContent
+	}
+
+	comment, err := s.repo.GetCommentByID(ctx, commentID)
+	if err != nil {
+		return nil, err
+	}
+
+	if userRole != RoleAdmin && comment.Author.ID != userID {
+		return nil, ErrCommentForbidden
+	}
+
+	return s.repo.UpdateComment(ctx, commentID, cleanContent)
+}
+
+func (s *service) DeleteComment(ctx context.Context, commentID, userID string, userRole UserRole) error {
+	comment, err := s.repo.GetCommentByID(ctx, commentID)
+	if err != nil {
+		return err
+	}
+
+	if userRole == RoleAdmin || comment.Author.ID == userID {
+		return s.repo.DeleteComment(ctx, commentID)
+	}
+
+	if userRole == RoleTeacher {
+		classID, err := s.repo.GetAssignmentClassID(ctx, comment.AssignmentID)
+		if err != nil {
+			return err
+		}
+		hasAccess, err := s.repo.CheckClassAccess(ctx, userID, userRole, classID)
+		if err != nil {
+			return err
+		}
+		if hasAccess {
+			return s.repo.DeleteComment(ctx, commentID)
+		}
+	}
+
+	return ErrCommentForbidden
 }

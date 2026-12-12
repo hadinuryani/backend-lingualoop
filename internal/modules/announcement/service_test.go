@@ -37,7 +37,7 @@ type mockRepository struct {
 func (m *mockRepository) CheckClassAccess(ctx context.Context, userID string, userRole UserRole, classID string) (bool, error) {
 	return m.classAccess, m.classAccessErr
 }
-func (m *mockRepository) GetAnnouncementsByClassID(ctx context.Context, classID, currentUserID string, pagination Pagination) ([]AnnouncementResponse, int, error) {
+func (m *mockRepository) GetAnnouncementsByClassID(ctx context.Context, classID, currentUserID string, pagination Pagination, subjectID ...string) ([]AnnouncementResponse, int, error) {
 	return m.announcements, m.totalAnnouncements, m.announcementsErr
 }
 func (m *mockRepository) GetAnnouncementByID(ctx context.Context, announcementID, currentUserID string) (*AnnouncementResponse, error) {
@@ -72,6 +72,9 @@ func (m *mockRepository) AddComment(ctx context.Context, announcementID, userID 
 }
 func (m *mockRepository) DeleteComment(ctx context.Context, commentID string) error {
 	return m.deleteCommentErr
+}
+func (m *mockRepository) UpdateComment(ctx context.Context, commentID, content string) (*CommentDTO, error) {
+	return m.commentRes, nil
 }
 func (m *mockRepository) GetCommentByID(ctx context.Context, commentID string) (*CommentDTO, error) {
 	if m.getCommentErr != nil {

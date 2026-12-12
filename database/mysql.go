@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,13 +24,25 @@ var (
 func ConnectDB() (*sql.DB, error) {
 	cfg := config.GetConfig()
 
+	// Tentukan mode TLS: gunakan DB_TLS jika diatur, selain itu false untuk localhost dan true untuk host remote (cloud DB)
+	tlsMode := strings.TrimSpace(cfg.Database.TLS)
+	if tlsMode == "" {
+		host := strings.ToLower(strings.TrimSpace(cfg.Database.Host))
+		if host == "localhost" || host == "127.0.0.1" || host == "::1" {
+			tlsMode = "false"
+		} else {
+			tlsMode = "true"
+		}
+	}
+
 	// DSN eksplisit dengan konfigurasi lengkap (sebagaimana best-practice)
-	dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?charset=utf8mb4&collation=utf8mb4_unicode_ci&parseTime=true&loc=Local&multiStatements=true&timeout=5s&readTimeout=30s&writeTimeout=30s",
+	dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?charset=utf8mb4&collation=utf8mb4_unicode_ci&parseTime=true&loc=Local&multiStatements=true&timeout=15s&readTimeout=120s&writeTimeout=120s&tls=%s",
 		cfg.Database.User,
 		cfg.Database.Password,
 		cfg.Database.Host,
 		cfg.Database.Port,
 		cfg.Database.Name,
+		tlsMode,
 	)
 
 	db, err := sql.Open("mysql", dsn)

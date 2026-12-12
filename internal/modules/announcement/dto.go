@@ -87,6 +87,7 @@ type PaginatedCommentsResponse struct {
 type AnnouncementResponse struct {
 	ID            string          `json:"id"`
 	ClassID       string          `json:"classId"`
+	SubjectID     string          `json:"subjectId,omitempty"`
 	Author        AuthorDTO       `json:"author"`
 	CreatedAt     time.Time       `json:"createdAt"`
 	Date          string          `json:"date"`
@@ -115,6 +116,7 @@ type CreatePollRequest struct {
 
 // CreateAnnouncementRequest represents body to create announcement
 type CreateAnnouncementRequest struct {
+	SubjectID   string             `json:"subjectId,omitempty"`
 	Content     string             `json:"content"`
 	Attachments []AttachmentDTO    `json:"attachments"`
 	Poll        *CreatePollRequest `json:"poll,omitempty"`

@@ -149,20 +149,26 @@ func (r *repository) UpdateTopic(ctx context.Context, teacherID, topicID, name s
 		return nil, ErrInvalidQuestionData
 	}
 
-	var exists int
-	err := r.db.QueryRowContext(ctx, `SELECT 1 FROM question_bank_topics WHERE teacher_id = ? AND LOWER(name) = LOWER(?) AND id != ? AND deleted_at IS NULL LIMIT 1`, teacherID, trimmed, topicID).Scan(&exists)
-	if err == nil && exists == 1 {
+	var currentName string
+	err := r.db.QueryRowContext(ctx, `SELECT name FROM question_bank_topics WHERE id = ? AND teacher_id = ? AND deleted_at IS NULL LIMIT 1`, topicID, teacherID).Scan(&currentName)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrTopicNotFound
+		}
+		return nil, fmt.Errorf("gagal verifikasi topik bank soal: %w", err)
+	}
+
+	var dup int
+	err = r.db.QueryRowContext(ctx, `SELECT 1 FROM question_bank_topics WHERE teacher_id = ? AND LOWER(name) = LOWER(?) AND id <> ? AND deleted_at IS NULL LIMIT 1`, teacherID, trimmed, topicID).Scan(&dup)
+	if err == nil && dup == 1 {
 		return nil, ErrTopicAlreadyExists
 	}
-
-	res, err := r.db.ExecContext(ctx, `UPDATE question_bank_topics SET name = ?, updated_at = NOW() WHERE id = ? AND teacher_id = ? AND deleted_at IS NULL`, trimmed, topicID, teacherID)
-	if err != nil {
-		return nil, fmt.Errorf("gagal memperbarui topik bank soal: %w", err)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("gagal memeriksa duplikasi nama topik: %w", err)
 	}
 
-	rowsAff, err := res.RowsAffected()
-	if err != nil || rowsAff == 0 {
-		return nil, ErrTopicNotFound
+	if _, err := r.db.ExecContext(ctx, `UPDATE question_bank_topics SET name = ?, updated_at = NOW() WHERE id = ? AND teacher_id = ? AND deleted_at IS NULL`, trimmed, topicID, teacherID); err != nil {
+		return nil, fmt.Errorf("gagal memperbarui topik bank soal: %w", err)
 	}
 
 	var count int

@@ -10,7 +10,7 @@ type Repository interface {
 	CheckClassAccess(ctx context.Context, userID string, userRole UserRole, classID string) (bool, error)
 	
 	// Announcements
-	GetAnnouncementsByClassID(ctx context.Context, classID, currentUserID string, pagination Pagination) ([]AnnouncementResponse, int, error)
+	GetAnnouncementsByClassID(ctx context.Context, classID, currentUserID string, pagination Pagination, subjectID ...string) ([]AnnouncementResponse, int, error)
 	GetAnnouncementByID(ctx context.Context, announcementID, currentUserID string) (*AnnouncementResponse, error)
 	CreateAnnouncement(ctx context.Context, classID, userID string, req CreateAnnouncementRequest) (*AnnouncementResponse, error)
 	UpdateAnnouncement(ctx context.Context, announcementID, currentUserID string, req UpdateAnnouncementRequest) (*AnnouncementResponse, error)
@@ -18,6 +18,7 @@ type Repository interface {
 	
 	// Comments
 	AddComment(ctx context.Context, announcementID, userID string, req CreateCommentRequest) (*CommentDTO, error)
+	UpdateComment(ctx context.Context, commentID, content string) (*CommentDTO, error)
 	DeleteComment(ctx context.Context, commentID string) error
 	GetCommentByID(ctx context.Context, commentID string) (*CommentDTO, error)
 	GetPaginatedCommentsByAnnouncementID(ctx context.Context, announcementID string, pagination Pagination) ([]CommentDTO, int, error)
