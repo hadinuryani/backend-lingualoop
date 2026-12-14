@@ -230,7 +230,7 @@ func (s *service) Update(ctx context.Context, id string, req MajorRequest) (*Maj
 		logoFileID = nil
 	}
 
-	existingMajor.Code = strings.ToUpper(req.Code)
+	existingMajor.Code = req.Code
 	existingMajor.Name = req.Name
 	existingMajor.Description = req.Description
 	existingMajor.LogoFileID = logoFileID

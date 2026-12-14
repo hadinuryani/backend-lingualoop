@@ -3,6 +3,7 @@ package attendance
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"time"
@@ -154,7 +155,10 @@ func (h *Handler) ToggleSession(c *gin.Context) {
 	sessionID := c.Param("sessionId")
 
 	var req ToggleSessionRequest
-	_ = c.ShouldBindJSON(&req)
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		response.Error(c, http.StatusBadRequest, "Payload toggle sesi absensi tidak valid", nil)
+		return
+	}
 
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 	defer cancel()

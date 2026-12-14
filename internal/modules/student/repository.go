@@ -9,7 +9,6 @@ import (
 type Repository interface {
 	FindAll(ctx context.Context) ([]*Student, error)
 	FindByID(ctx context.Context, id string) (*Student, error)
-	FindByNIS(ctx context.Context, nis string) (*Student, error)
 	GetIDByNIS(ctx context.Context, nis string) (string, error)
 	Create(ctx context.Context, student *Student, user *User) error
 	Update(ctx context.Context, student *Student, user *User) error
@@ -154,18 +153,6 @@ func (r *repository) FindAll(ctx context.Context) ([]*Student, error) {
 func (r *repository) FindByID(ctx context.Context, id string) (*Student, error) {
 	query := selectStudent + ` WHERE s.id = ? AND s.deleted_at IS NULL AND u.deleted_at IS NULL LIMIT 1`
 	s, err := scanStudent(r.db.QueryRowContext(ctx, query, id))
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrStudentNotFound
-		}
-		return nil, err
-	}
-	return s, nil
-}
-
-func (r *repository) FindByNIS(ctx context.Context, nis string) (*Student, error) {
-	query := selectStudent + ` WHERE s.nis = ? AND s.deleted_at IS NULL AND u.deleted_at IS NULL LIMIT 1`
-	s, err := scanStudent(r.db.QueryRowContext(ctx, query, nis))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrStudentNotFound
@@ -397,6 +384,9 @@ func (r *repository) FindAllByAcademicYear(ctx context.Context, academicYearID s
 		}
 
 		students = append(students, &s)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return students, nil
 }

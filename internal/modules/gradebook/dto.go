@@ -1,6 +1,12 @@
 package gradebook
 
-import "time"
+import (
+	"time"
+
+	pkgpagination "backend-lingualoop/pkg/pagination"
+)
+
+type Pagination = pkgpagination.Params
 
 type UserRole string
 

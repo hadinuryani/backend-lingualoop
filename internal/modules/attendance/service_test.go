@@ -73,6 +73,12 @@ func (m *mockRepo) GetClassEnrolledStudents(ctx context.Context, classID string)
 func (m *mockRepo) GetClassLeaveRequests(ctx context.Context, classID string) ([]LeaveRequest, error) {
 	return m.leaves, nil
 }
+func (m *mockRepo) FindLeaveRequestByID(ctx context.Context, leaveID string) (*LeaveRequest, error) {
+	if m.leaveOut != nil {
+		return m.leaveOut, nil
+	}
+	return &LeaveRequest{ID: leaveID, ClassID: m.classID}, nil
+}
 func (m *mockRepo) ReviewLeaveRequest(ctx context.Context, leaveID, teacherID, status string) (*LeaveRequest, error) {
 	if m.leaveOut != nil {
 		return m.leaveOut, nil

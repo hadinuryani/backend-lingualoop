@@ -28,6 +28,7 @@ type Repository interface {
 	BatchUpdateSessionRecords(ctx context.Context, sessionID string, items []UpdateRecordItemInput) error
 	GetClassEnrolledStudents(ctx context.Context, classID string) ([]SessionStudentRecordDTO, error)
 	GetClassLeaveRequests(ctx context.Context, classID string) ([]LeaveRequest, error)
+	FindLeaveRequestByID(ctx context.Context, leaveID string) (*LeaveRequest, error)
 	ReviewLeaveRequest(ctx context.Context, leaveID, teacherID, status string) (*LeaveRequest, error)
 }
 
@@ -96,12 +97,23 @@ func (r *repository) FindSessionByID(ctx context.Context, sessionID string) (*At
 func (r *repository) findSessionByCondition(ctx context.Context, where string, arg any) (*AttendanceSession, error) {
 	query := fmt.Sprintf(`
 		SELECT
-			ats.id, ats.class_id, ats.subject_id, s.name, ats.teacher_id, ats.academic_year_id,
+			ats.id, ats.class_id, ats.subject_id,
+			COALESCE(tsc.id, ''),
+			s.name, ats.teacher_id,
+			COALESCE(t.full_name, 'Guru Mapel'),
+			COALESCE(NULLIF(tsc.classroom, ''), NULLIF(c.classroom, ''), 'Ruang Kelas'),
+			ats.academic_year_id,
 			ats.meeting_number, ats.title, DATE_FORMAT(ats.session_date, '%%Y-%%m-%%d'),
 			ats.start_time, ats.end_time, ats.qr_token, ats.is_active,
 			ats.latitude, ats.longitude, ats.radius_meters, ats.created_at
 		FROM attendance_sessions ats
 		JOIN subjects s ON s.id = ats.subject_id
+		LEFT JOIN teachers t ON t.id = ats.teacher_id
+		LEFT JOIN classes c ON c.id = ats.class_id
+		LEFT JOIN teacher_subject_classes tsc ON tsc.class_id = ats.class_id
+			AND tsc.subject_id = ats.subject_id
+			AND tsc.academic_year_id = ats.academic_year_id
+			AND tsc.deleted_at IS NULL
 		WHERE %s AND ats.deleted_at IS NULL
 		LIMIT 1
 	`, where)
@@ -109,7 +121,11 @@ func (r *repository) findSessionByCondition(ctx context.Context, where string, a
 	var s AttendanceSession
 	var latNull, lngNull sql.NullFloat64
 	err := r.db.QueryRowContext(ctx, query, arg).Scan(
-		&s.ID, &s.ClassID, &s.SubjectID, &s.SubjectName, &s.TeacherID, &s.AcademicYearID,
+		&s.ID, &s.ClassID, &s.SubjectID,
+		&s.SubjectClassID,
+		&s.SubjectName, &s.TeacherID,
+		&s.TeacherName, &s.Room,
+		&s.AcademicYearID,
 		&s.MeetingNumber, &s.Title, &s.SessionDate,
 		&s.StartTime, &s.EndTime, &s.QRToken, &s.IsActive,
 		&latNull, &lngNull, &s.RadiusMeters, &s.CreatedAt,
@@ -188,8 +204,9 @@ func (r *repository) GetStudentMeetingRecords(ctx context.Context, studentID, cl
 				WHEN ats.is_active = 1 THEN 'PENDING'
 				ELSE 'A'
 			END as status,
-			ats.is_active,
-			COALESCE(DATE_FORMAT(ar.scanned_at, '%H:%i'), '')
+			COALESCE(ar.note, ''),
+			COALESCE(DATE_FORMAT(ar.scanned_at, '%H:%i'), ''),
+			ats.is_active
 		FROM attendance_sessions ats
 		JOIN subjects s ON s.id = ats.subject_id
 		LEFT JOIN attendance_records ar ON ar.session_id = ats.id AND ar.student_id = ? AND ar.deleted_at IS NULL
@@ -213,8 +230,8 @@ func (r *repository) GetStudentMeetingRecords(ctx context.Context, studentID, cl
 		var item StudentMeetingRecordDTO
 		if err := rows.Scan(
 			&item.SessionID, &item.ClassID, &item.SubjectID, &item.SubjectName,
-			&item.MeetingNumber, &item.MeetingTitle, &item.DateText, &item.TimeText,
-			&item.Status, &item.IsActive, &item.ScannedAt,
+			&item.MeetingNumber, &item.MeetingTitle, &item.DateText, &item.TimeText, &item.Status,
+			&item.Note, &item.ScannedAt, &item.IsActive,
 		); err != nil {
 			return nil, fmt.Errorf("gagal scan riwayat kehadiran: %w", err)
 		}
@@ -352,12 +369,13 @@ func (r *repository) CheckTeacherClassAccess(ctx context.Context, teacherID, cla
 		return "", "", fmt.Errorf("gagal verifikasi akses kelas guru: %w", err)
 	}
 
-	// Fallback: cek apakah guru adalah wali kelas
+	// Fallback: cek apakah guru adalah wali kelas pada tahun ajaran aktif
 	var ayID string
 	err = r.db.QueryRowContext(ctx, `
 		SELECT c.academic_year_id
 		FROM classes c
-		WHERE c.id = ? AND c.homeroom_teacher_id = ? AND c.deleted_at IS NULL
+		JOIN academic_years ay ON ay.id = c.academic_year_id
+		WHERE c.id = ? AND c.homeroom_teacher_id = ? AND ay.status = 'Aktif' AND ay.deleted_at IS NULL AND c.deleted_at IS NULL
 		LIMIT 1
 	`, classID, teacherID).Scan(&ayID)
 	if err != nil {
@@ -370,8 +388,8 @@ func (r *repository) CheckTeacherClassAccess(ctx context.Context, teacherID, cla
 	if subjectID == "" {
 		_ = r.db.QueryRowContext(ctx, `
 			SELECT subject_id FROM teacher_subject_classes
-			WHERE class_id = ? AND deleted_at IS NULL LIMIT 1
-		`, classID).Scan(&subjectID)
+			WHERE class_id = ? AND academic_year_id = ? AND deleted_at IS NULL LIMIT 1
+		`, classID, ayID).Scan(&subjectID)
 	}
 	if subjectID == "" {
 		return "", "", ErrTeacherUnauthorized
@@ -462,12 +480,18 @@ func (r *repository) GetClassSessions(ctx context.Context, classID, subjectID st
 		return nil, err
 	}
 
-	recRows, err := r.db.QueryContext(ctx, `
+	recQuery := `
 		SELECT ar.session_id, ar.student_id, ar.status, ar.source, ar.distance_meters, DATE_FORMAT(ar.scanned_at, '%H:%i'), COALESCE(ar.note, '')
 		FROM attendance_records ar
 		JOIN attendance_sessions ats ON ats.id = ar.session_id
 		WHERE ats.class_id = ? AND ats.deleted_at IS NULL AND ar.deleted_at IS NULL
-	`, classID)
+	`
+	recArgs := []any{classID}
+	if subjectID != "" {
+		recQuery += ` AND ats.subject_id = ?`
+		recArgs = append(recArgs, subjectID)
+	}
+	recRows, err := r.db.QueryContext(ctx, recQuery, recArgs...)
 	if err != nil {
 		return nil, fmt.Errorf("gagal mengambil catatan absensi kelas: %w", err)
 	}
@@ -592,6 +616,27 @@ func (r *repository) BatchUpdateSessionRecords(ctx context.Context, sessionID st
 	return tx.Commit()
 }
 
+func (r *repository) FindLeaveRequestByID(ctx context.Context, leaveID string) (*LeaveRequest, error) {
+	items, err := r.scanLeaveRows(ctx, `
+		SELECT
+			id, student_id, class_id, leave_type,
+			DATE_FORMAT(start_date, '%Y-%m-%d'),
+			DATE_FORMAT(end_date, '%Y-%m-%d'),
+			reason, COALESCE(attachment_url, ''), COALESCE(attachment_name, ''),
+			approval_status, COALESCE(reviewed_by, ''), reviewed_at, created_at
+		FROM attendance_leave_requests
+		WHERE id = ? AND deleted_at IS NULL
+		LIMIT 1
+	`, leaveID)
+	if err != nil {
+		return nil, err
+	}
+	if len(items) == 0 {
+		return nil, ErrLeaveRequestNotFound
+	}
+	return &items[0], nil
+}
+
 func (r *repository) ReviewLeaveRequest(ctx context.Context, leaveID, teacherID, status string) (*LeaveRequest, error) {
 	res, err := r.db.ExecContext(ctx, `
 		UPDATE attendance_leave_requests
@@ -606,19 +651,5 @@ func (r *repository) ReviewLeaveRequest(ctx context.Context, leaveID, teacherID,
 		return nil, ErrLeaveRequestNotFound
 	}
 
-	items, err := r.scanLeaveRows(ctx, `
-		SELECT
-			id, student_id, class_id, leave_type,
-			DATE_FORMAT(start_date, '%Y-%m-%d'),
-			DATE_FORMAT(end_date, '%Y-%m-%d'),
-			reason, COALESCE(attachment_url, ''), COALESCE(attachment_name, ''),
-			approval_status, COALESCE(reviewed_by, ''), reviewed_at, created_at
-		FROM attendance_leave_requests
-		WHERE id = ? AND deleted_at IS NULL
-		LIMIT 1
-	`, leaveID)
-	if err != nil || len(items) == 0 {
-		return nil, ErrLeaveRequestNotFound
-	}
-	return &items[0], nil
+	return r.FindLeaveRequestByID(ctx, leaveID)
 }

@@ -16,7 +16,6 @@ type Repository interface {
 	GetIDByNameAndYear(ctx context.Context, className, academicYearID string) (string, error)
 	GetLevelByGrade(ctx context.Context, grade int) (id string, name string, err error)
 	GetMajorCodeByID(ctx context.Context, majorID string) (string, error)
-	FindNamesByLevelMajorYear(ctx context.Context, levelID, majorID, academicYearID string) ([]string, error)
 	Create(ctx context.Context, class *Class) error
 	CreateBatch(ctx context.Context, classes []*Class) error
 	CreateBatchTx(ctx context.Context, tx *sql.Tx, classes []*Class) error
@@ -67,7 +66,6 @@ const updateClass = `UPDATE classes SET capacity = ?, homeroom_teacher_id = ?, u
 const softDeleteClass = `UPDATE classes SET deleted_at = CURRENT_TIMESTAMP WHERE id = ? AND deleted_at IS NULL`
 
 const selectClassIDByNameYear = `SELECT id FROM classes WHERE class_name = ? AND academic_year_id = ? AND deleted_at IS NULL LIMIT 1`
-const selectClassNamesByLevelMajorYear = `SELECT class_name FROM classes WHERE level_id = ? AND major_id = ? AND academic_year_id = ? AND deleted_at IS NULL`
 
 type rowScanner interface {
 	Scan(dest ...any) error
@@ -155,29 +153,6 @@ func (r *repository) GetIDByNameAndYear(ctx context.Context, className, academic
 		return "", err
 	}
 	return id, nil
-}
-
-func (r *repository) FindNamesByLevelMajorYear(ctx context.Context, levelID, majorID, academicYearID string) ([]string, error) {
-	rows, err := r.db.QueryContext(ctx, selectClassNamesByLevelMajorYear, levelID, majorID, academicYearID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var names []string
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return nil, err
-		}
-		names = append(names, name)
-	}
-
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	return names, nil
 }
 
 func (r *repository) Create(ctx context.Context, class *Class) error {
@@ -284,7 +259,7 @@ func (r *repository) GetLevelByGrade(ctx context.Context, grade int) (string, st
 
 func (r *repository) GetMajorCodeByID(ctx context.Context, majorID string) (string, error) {
 	var code string
-	err := r.db.QueryRowContext(ctx, "SELECT major_code FROM majors WHERE id = ?", majorID).Scan(&code)
+	err := r.db.QueryRowContext(ctx, "SELECT code FROM majors WHERE id = ?", majorID).Scan(&code)
 	return code, err
 }
 
@@ -303,6 +278,9 @@ func (r *repository) FindAllByAcademicYear(ctx context.Context, academicYearID s
 			return nil, err
 		}
 		classes = append(classes, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return classes, nil
 }

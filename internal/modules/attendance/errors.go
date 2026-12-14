@@ -18,5 +18,4 @@ var (
 	ErrLeaveReasonRequired  = errors.New("alasan izin/sakit wajib diisi")
 	ErrLeaveRequestNotFound = errors.New("data pengajuan izin tidak ditemukan")
 	ErrInvalidReviewStatus  = errors.New("status review harus APPROVED atau REJECTED")
-	ErrNoActiveAcademicYear = errors.New("tidak ada tahun ajaran aktif")
 )

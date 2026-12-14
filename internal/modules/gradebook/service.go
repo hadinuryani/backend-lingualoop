@@ -2,6 +2,8 @@ package gradebook
 
 import (
 	"context"
+
+	pkgpagination "backend-lingualoop/pkg/pagination"
 )
 
 type Service interface {
@@ -29,11 +31,11 @@ func (s *service) GetClassGradebook(ctx context.Context, classID, userID string,
 		return nil, ErrUnauthorizedAccess
 	}
 
-	return s.repo.GetClassGradebook(ctx, classID, subjectID...)
+	return s.repo.GetClassGradebook(ctx, classID, userID, userRole, subjectID...)
 }
 
 func (s *service) GetAssignmentSubmissions(ctx context.Context, assignmentID, userID string, userRole UserRole, page, limit int, statusFilter string) (*PaginatedSubmissionsResponse, error) {
-	pagination := NormalizePagination(page, limit)
+	pagination := pkgpagination.Normalize(page, limit, 10, 100)
 
 	// Assignment Access Verification: Prevents IDOR & Broken Access Control
 	hasAccess, err := s.repo.CheckAssignmentAccess(ctx, userID, userRole, assignmentID)
@@ -44,15 +46,12 @@ func (s *service) GetAssignmentSubmissions(ctx context.Context, assignmentID, us
 		return nil, ErrUnauthorizedAccess
 	}
 
-	data, total, err := s.repo.GetAssignmentSubmissions(ctx, assignmentID, pagination, statusFilter)
+	data, total, err := s.repo.GetAssignmentSubmissions(ctx, assignmentID, userID, userRole, pagination, statusFilter)
 	if err != nil {
 		return nil, err
 	}
 
-	totalPages := 0
-	if total > 0 {
-		totalPages = (total + pagination.Limit - 1) / pagination.Limit
-	}
+	totalPages := pkgpagination.TotalPages(total, pagination.Limit)
 
 	return &PaginatedSubmissionsResponse{
 		Data:       data,

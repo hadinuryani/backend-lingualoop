@@ -24,16 +24,39 @@ func NewLocalStorage(baseDir, baseURL string) Storage {
 	}
 }
 
+func (l *LocalStorage) resolveSafePath(relativePath string) (string, error) {
+	absBase, err := filepath.Abs(l.BaseDir)
+	if err != nil {
+		return "", fmt.Errorf("failed to resolve base dir: %w", err)
+	}
+	cleaned := filepath.Clean(relativePath)
+	if filepath.IsAbs(cleaned) {
+		return "", fmt.Errorf("invalid absolute storage path")
+	}
+	absTarget, err := filepath.Abs(filepath.Join(absBase, cleaned))
+	if err != nil {
+		return "", fmt.Errorf("failed to resolve target path: %w", err)
+	}
+	rel, err := filepath.Rel(absBase, absTarget)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return "", fmt.Errorf("storage path escapes base directory")
+	}
+	return absTarget, nil
+}
+
 func (l *LocalStorage) Save(ctx context.Context, reader io.Reader, folder, originalFilename, mimeType string) (Info, error) {
 	// folder e.g., "public/majors"
-	ext := strings.ToLower(filepath.Ext(originalFilename))
+	ext := strings.ToLower(filepath.Ext(filepath.Base(originalFilename)))
 	newFilename := fmt.Sprintf("%s%s", uuid.New().String(), ext)
 
 	// e.g. "public/majors/uuid.png"
-	relativePath := filepath.Join(folder, newFilename) 
-	
-	// e.g. "./uploads/public/majors/uuid.png"
-	fullPath := filepath.Join(l.BaseDir, relativePath)
+	relativePath := filepath.Clean(filepath.Join(folder, newFilename))
+
+	// Ensure resolved path remains strictly within BaseDir
+	fullPath, err := l.resolveSafePath(relativePath)
+	if err != nil {
+		return Info{}, err
+	}
 
 	// Ensure directory exists
 	if err := os.MkdirAll(filepath.Dir(fullPath), 0755); err != nil {
@@ -93,7 +116,10 @@ func (l *LocalStorage) Save(ctx context.Context, reader io.Reader, folder, origi
 }
 
 func (l *LocalStorage) Delete(ctx context.Context, path string) error {
-	fullPath := filepath.Join(l.BaseDir, path)
+	fullPath, err := l.resolveSafePath(path)
+	if err != nil {
+		return err
+	}
 	if err := os.Remove(fullPath); err != nil {
 		if os.IsNotExist(err) {
 			return nil // Already deleted

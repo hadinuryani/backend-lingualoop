@@ -10,7 +10,12 @@ type ScanQRResponse struct {
 	SessionID      string   `json:"sessionId"`
 	ClassID        string   `json:"classId"`
 	SubjectID      string   `json:"subjectId"`
+	SubjectClassID string   `json:"subjectClassId,omitempty"`
 	SubjectName    string   `json:"subjectName"`
+	TeacherName    string   `json:"teacherName,omitempty"`
+	Room           string   `json:"room,omitempty"`
+	ScheduleDay    string   `json:"scheduleDay,omitempty"`
+	ScheduleTime   string   `json:"scheduleTime,omitempty"`
 	MeetingNumber  int      `json:"meetingNumber"`
 	MeetingTitle   string   `json:"meetingTitle"`
 	Status         string   `json:"status"`
@@ -36,8 +41,9 @@ type StudentMeetingRecordDTO struct {
 	DateText      string `json:"dateText"`
 	TimeText      string `json:"timeText"`
 	Status        string `json:"status"`
-	IsActive      bool   `json:"isActive"`
+	Note          string `json:"note,omitempty"`
 	ScannedAt     string `json:"scannedAt,omitempty"`
+	IsActive      bool   `json:"isActive"`
 }
 
 type LeaveRequestDTO struct {

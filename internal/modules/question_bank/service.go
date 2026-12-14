@@ -45,10 +45,8 @@ func (s *service) GetBankSoalData(ctx context.Context, userID string, userRole U
 	}
 
 	normType := strings.ToLower(strings.TrimSpace(typeFilter))
-	if normType == "pilihan_ganda" || normType == "multiple_choice" {
+	if normType == "multiple_choice" {
 		normType = "pilihan_ganda"
-	} else if normType == "essay" {
-		normType = "essay"
 	}
 
 	questions, err := s.repo.GetQuestions(ctx, teacherID, topicFilter, normType, searchQuery)

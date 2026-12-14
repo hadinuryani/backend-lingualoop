@@ -9,7 +9,6 @@ import (
 type Repository interface {
 	FindAll(ctx context.Context) ([]*Teacher, error)
 	FindByID(ctx context.Context, id string) (*Teacher, error)
-	FindByNIP(ctx context.Context, nip string) (*Teacher, error)
 	GetIDByNIP(ctx context.Context, nip string) (string, error)
 	Create(ctx context.Context, teacher *Teacher, user *User) error
 	Update(ctx context.Context, teacher *Teacher, user *User) error
@@ -141,18 +140,6 @@ func (r *repository) FindAll(ctx context.Context) ([]*Teacher, error) {
 func (r *repository) FindByID(ctx context.Context, id string) (*Teacher, error) {
 	query := selectTeacher + ` WHERE t.id = ? AND t.deleted_at IS NULL AND u.deleted_at IS NULL LIMIT 1`
 	t, err := scanTeacher(r.db.QueryRowContext(ctx, query, id))
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrTeacherNotFound
-		}
-		return nil, err
-	}
-	return t, nil
-}
-
-func (r *repository) FindByNIP(ctx context.Context, nip string) (*Teacher, error) {
-	query := selectTeacher + ` WHERE t.nip = ? AND t.deleted_at IS NULL AND u.deleted_at IS NULL LIMIT 1`
-	t, err := scanTeacher(r.db.QueryRowContext(ctx, query, nip))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrTeacherNotFound

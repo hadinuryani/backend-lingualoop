@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"testing"
+
+	"backend-lingualoop/pkg/dbutil"
+	pkgpagination "backend-lingualoop/pkg/pagination"
 )
 
 // Mock Repository
@@ -32,10 +35,10 @@ func (m *mockRepository) CheckClassAccess(ctx context.Context, userID string, us
 func (m *mockRepository) CheckAssignmentAccess(ctx context.Context, userID string, userRole UserRole, assignmentID string) (bool, error) {
 	return m.assignmentAccess, m.assignmentAccessErr
 }
-func (m *mockRepository) GetClassGradebook(ctx context.Context, classID string, subjectID ...string) (*ClassGradebookResponse, error) {
+func (m *mockRepository) GetClassGradebook(ctx context.Context, classID, userID string, userRole UserRole, subjectID ...string) (*ClassGradebookResponse, error) {
 	return m.gradebookRes, m.gradebookErr
 }
-func (m *mockRepository) GetAssignmentSubmissions(ctx context.Context, assignmentID string, pagination Pagination, statusFilter string) ([]SubmissionDetailResponse, int, error) {
+func (m *mockRepository) GetAssignmentSubmissions(ctx context.Context, assignmentID, userID string, userRole UserRole, pagination Pagination, statusFilter string) ([]SubmissionDetailResponse, int, error) {
 	return m.submissions, m.totalSubmissions, m.submissionsErr
 }
 func (m *mockRepository) GetSubmissionByID(ctx context.Context, submissionID, userID string, userRole UserRole) (*SubmissionDetailResponse, error) {
@@ -76,7 +79,7 @@ func TestNormalizePagination(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			res := NormalizePagination(tt.page, tt.limit)
+			res := pkgpagination.Normalize(tt.page, tt.limit, 10, 100)
 			if res.Page != tt.wantPage || res.Limit != tt.wantLimit || res.Offset != tt.wantOffset {
 				t.Errorf("NormalizePagination(%d, %d) = %+v, want Page=%d Limit=%d Offset=%d",
 					tt.page, tt.limit, res, tt.wantPage, tt.wantLimit, tt.wantOffset)
@@ -87,14 +90,14 @@ func TestNormalizePagination(t *testing.T) {
 
 func TestBuildInClause(t *testing.T) {
 	t.Run("empty list", func(t *testing.T) {
-		clause, args := buildInClause([]string{})
-		if clause != "" || args != nil {
-			t.Errorf("expected empty clause and nil args, got %q, %v", clause, args)
+		clause, args := dbutil.BuildInClause([]string{})
+		if clause != "" || len(args) != 0 {
+			t.Errorf("expected empty clause and empty args, got %q, %v", clause, args)
 		}
 	})
 
 	t.Run("valid ids", func(t *testing.T) {
-		clause, args := buildInClause([]string{"a", "b"})
+		clause, args := dbutil.BuildInClause([]string{"a", "b"})
 		if clause != "?, ?" {
 			t.Errorf("expected '?, ?', got %q", clause)
 		}

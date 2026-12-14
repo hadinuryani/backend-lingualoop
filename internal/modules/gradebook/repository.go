@@ -14,8 +14,8 @@ import (
 type Repository interface {
 	CheckClassAccess(ctx context.Context, userID string, userRole UserRole, classID string) (bool, error)
 	CheckAssignmentAccess(ctx context.Context, userID string, userRole UserRole, assignmentID string) (bool, error)
-	GetClassGradebook(ctx context.Context, classID string, subjectID ...string) (*ClassGradebookResponse, error)
-	GetAssignmentSubmissions(ctx context.Context, assignmentID string, pagination Pagination, statusFilter string) ([]SubmissionDetailResponse, int, error)
+	GetClassGradebook(ctx context.Context, classID, userID string, userRole UserRole, subjectID ...string) (*ClassGradebookResponse, error)
+	GetAssignmentSubmissions(ctx context.Context, assignmentID, userID string, userRole UserRole, pagination Pagination, statusFilter string) ([]SubmissionDetailResponse, int, error)
 	GetSubmissionByID(ctx context.Context, submissionID, userID string, userRole UserRole) (*SubmissionDetailResponse, error)
 
 	GradeSubmission(ctx context.Context, submissionID, teacherUserID string, userRole UserRole, req GradeSubmissionRequest) (*SubmissionDetailResponse, error)
@@ -46,7 +46,8 @@ func (r *repository) CheckClassAccess(ctx context.Context, userID string, userRo
 			WHERE c.id = ? AND c.deleted_at IS NULL AND (
 				EXISTS (
 					SELECT 1 FROM teachers t
-					WHERE t.id = c.homeroom_teacher_id AND t.user_id = ? AND t.deleted_at IS NULL
+					JOIN academic_years ay_h ON ay_h.id = c.academic_year_id
+					WHERE t.id = c.homeroom_teacher_id AND t.user_id = ? AND ay_h.status = 'Aktif' AND ay_h.deleted_at IS NULL AND t.deleted_at IS NULL
 				)
 				OR EXISTS (
 					SELECT 1 FROM teacher_subject_classes tsc
@@ -99,12 +100,16 @@ func (r *repository) CheckAssignmentAccess(ctx context.Context, userID string, u
 			JOIN assignment_classes ac ON ac.assignment_id = a.id
 			JOIN classes c ON c.id = ac.class_id
 			WHERE a.id = ? AND a.deleted_at IS NULL AND ac.deleted_at IS NULL AND (
-				EXISTS (SELECT 1 FROM teachers t WHERE t.id = c.homeroom_teacher_id AND t.user_id = ? AND t.deleted_at IS NULL)
+				EXISTS (
+					SELECT 1 FROM teachers t
+					JOIN academic_years ay_h ON ay_h.id = c.academic_year_id
+					WHERE t.id = c.homeroom_teacher_id AND t.user_id = ? AND ay_h.status = 'Aktif' AND ay_h.deleted_at IS NULL AND t.deleted_at IS NULL
+				)
 				OR EXISTS (
 					SELECT 1 FROM teacher_subject_classes tsc 
 					JOIN teachers t2 ON t2.id = tsc.teacher_id 
 					JOIN academic_years ay ON ay.id = tsc.academic_year_id
-					WHERE tsc.class_id = c.id AND t2.user_id = ? AND ay.status = 'Aktif' AND tsc.deleted_at IS NULL AND t2.deleted_at IS NULL AND ay.deleted_at IS NULL
+					WHERE tsc.class_id = c.id AND tsc.subject_id = a.subject_id AND t2.user_id = ? AND ay.status = 'Aktif' AND tsc.deleted_at IS NULL AND t2.deleted_at IS NULL AND ay.deleted_at IS NULL
 				)
 			)
 			LIMIT 1
@@ -138,12 +143,11 @@ func (r *repository) CheckAssignmentAccess(ctx context.Context, userID string, u
 	return false, nil
 }
 
-func (r *repository) GetClassGradebook(ctx context.Context, classID string, subjectID ...string) (*ClassGradebookResponse, error) {
+func (r *repository) GetClassGradebook(ctx context.Context, classID, userID string, userRole UserRole, subjectID ...string) (*ClassGradebookResponse, error) {
 	subjFilter := ""
 	if len(subjectID) > 0 {
 		subjFilter = strings.TrimSpace(subjectID[0])
 	}
-
 	// 1. Fetch Class Info
 	var className string
 	err := r.db.QueryRowContext(ctx, `SELECT class_name FROM classes WHERE id = ? AND deleted_at IS NULL`, classID).Scan(&className)
@@ -193,16 +197,21 @@ func (r *repository) GetClassGradebook(ctx context.Context, classID string, subj
 		return nil, fmt.Errorf("gagal iterasi assignment headers: %w", err)
 	}
 
-	// 3. Fetch Enrolled Students in Class
+	// 3. Fetch Enrolled Students in Class (for students, restrict to own row only to prevent IDOR)
 	queryStud := `
 		SELECT s.id, u.full_name, COALESCE(s.nis, ''), ''
 		FROM student_classes sc
 		JOIN students s ON s.id = sc.student_id
 		JOIN users u ON s.user_id = u.id
 		WHERE sc.class_id = ? AND sc.is_active = 1 AND sc.deleted_at IS NULL AND s.deleted_at IS NULL
-		ORDER BY u.full_name ASC
 	`
-	rowsStud, err := r.db.QueryContext(ctx, queryStud, classID)
+	studArgs := []any{classID}
+	if userRole == RoleStudent {
+		queryStud += ` AND s.user_id = ?`
+		studArgs = append(studArgs, userID)
+	}
+	queryStud += ` ORDER BY u.full_name ASC`
+	rowsStud, err := r.db.QueryContext(ctx, queryStud, studArgs...)
 	if err != nil {
 		return nil, fmt.Errorf("gagal query siswa gradebook: %w", err)
 	}
@@ -243,9 +252,15 @@ func (r *repository) GetClassGradebook(ctx context.Context, classID string, subj
 		FROM student_assignments sa
 		JOIN assignments a ON a.id = sa.assignment_id
 		JOIN assignment_classes ac ON ac.assignment_id = a.id
+		JOIN students s ON s.id = sa.student_id
 		WHERE ac.class_id = ? AND sa.deleted_at IS NULL AND a.deleted_at IS NULL AND ac.deleted_at IS NULL
 	`
-	rowsSub, err := r.db.QueryContext(ctx, querySub, classID)
+	subArgs := []any{classID}
+	if userRole == RoleStudent {
+		querySub += ` AND s.user_id = ?`
+		subArgs = append(subArgs, userID)
+	}
+	rowsSub, err := r.db.QueryContext(ctx, querySub, subArgs...)
 	if err != nil {
 		return nil, fmt.Errorf("gagal query matrix student assignments: %w", err)
 	}
@@ -387,7 +402,7 @@ func (r *repository) GetClassGradebook(ctx context.Context, classID string, subj
 	}, nil
 }
 
-func (r *repository) GetAssignmentSubmissions(ctx context.Context, assignmentID string, pagination Pagination, statusFilter string) ([]SubmissionDetailResponse, int, error) {
+func (r *repository) GetAssignmentSubmissions(ctx context.Context, assignmentID, userID string, userRole UserRole, pagination Pagination, statusFilter string) ([]SubmissionDetailResponse, int, error) {
 	query := `
 		SELECT DISTINCT
 			sa.id, sa.assignment_id, a.title as assignment_title, ac.class_id,
@@ -403,11 +418,16 @@ func (r *repository) GetAssignmentSubmissions(ctx context.Context, assignmentID 
 		JOIN users u ON s.user_id = u.id
 		LEFT JOIN teachers t ON t.id = sa.graded_by
 		LEFT JOIN users tu ON t.user_id = tu.id
-		WHERE sa.assignment_id = ? AND sa.deleted_at IS NULL AND a.deleted_at IS NULL AND ac.deleted_at IS NULL
+		WHERE sa.assignment_id = ? AND sa.deleted_at IS NULL AND a.deleted_at IS NULL AND ac.deleted_at IS NULL AND s.deleted_at IS NULL
 	`
 
 	var args []any
 	args = append(args, assignmentID)
+
+	if userRole == RoleStudent {
+		query += ` AND s.user_id = ?`
+		args = append(args, userID)
+	}
 
 	if strings.TrimSpace(statusFilter) != "" {
 		query += ` AND sa.status = ?`
@@ -476,6 +496,12 @@ func (r *repository) GetSubmissionByID(ctx context.Context, submissionID, userID
 	answers, err := r.getSubmissionAnswers(ctx, submissionID, sub.AssignmentID, userRole)
 	if err != nil {
 		return nil, err
+	}
+	if userRole == RoleStudent && sub.Status != string(StatusGraded) {
+		for i := range answers {
+			answers[i].IsCorrect = nil
+			answers[i].Score = nil
+		}
 	}
 
 	sub.Answers = answers
@@ -642,12 +668,16 @@ func (r *repository) GradeSubmission(ctx context.Context, submissionID, teacherU
 		WHERE sa.id = ? AND sa.deleted_at IS NULL AND a.deleted_at IS NULL AND ac.deleted_at IS NULL
 		  AND (
 		      ? = 'admin'
-		      OR EXISTS (SELECT 1 FROM teachers t WHERE t.id = c.homeroom_teacher_id AND t.user_id = ? AND t.deleted_at IS NULL)
+		      OR EXISTS (
+		          SELECT 1 FROM teachers t
+		          JOIN academic_years ay_h ON ay_h.id = c.academic_year_id
+		          WHERE t.id = c.homeroom_teacher_id AND t.user_id = ? AND ay_h.status = 'Aktif' AND ay_h.deleted_at IS NULL AND t.deleted_at IS NULL
+		      )
 		      OR EXISTS (
 		          SELECT 1 FROM teacher_subject_classes tsc 
 		          JOIN teachers t2 ON t2.id = tsc.teacher_id 
 		          JOIN academic_years ay ON ay.id = tsc.academic_year_id
-		          WHERE tsc.class_id = c.id AND t2.user_id = ? AND ay.status = 'Aktif' AND tsc.deleted_at IS NULL AND t2.deleted_at IS NULL AND ay.deleted_at IS NULL
+		          WHERE tsc.class_id = c.id AND tsc.subject_id = a.subject_id AND t2.user_id = ? AND ay.status = 'Aktif' AND tsc.deleted_at IS NULL AND t2.deleted_at IS NULL AND ay.deleted_at IS NULL
 		      )
 		  )
 		LIMIT 1
@@ -917,7 +947,8 @@ func (r *repository) SubmitAssignment(ctx context.Context, assignmentID, student
 				if given == "" {
 					given = strings.TrimSpace(ansInput.AnswerText)
 				}
-				if strings.EqualFold(given, strings.TrimSpace(info.CorrectAnswer)) {
+				expected := strings.TrimSpace(info.CorrectAnswer)
+				if expected != "" && strings.EqualFold(given, expected) {
 					isCorrect = sql.NullBool{Bool: true, Valid: true}
 					scoreVal = sql.NullFloat64{Float64: float64(info.Points), Valid: true}
 					autoTotalScore += float64(info.Points)

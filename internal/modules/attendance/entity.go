@@ -6,8 +6,11 @@ type AttendanceSession struct {
 	ID             string
 	ClassID        string
 	SubjectID      string
+	SubjectClassID string
 	SubjectName    string
 	TeacherID      string
+	TeacherName    string
+	Room           string
 	AcademicYearID string
 	MeetingNumber  int
 	Title          string

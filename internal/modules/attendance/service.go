@@ -93,11 +93,20 @@ func (s *service) ScanQR(ctx context.Context, userID string, req ScanQRRequest) 
 		return nil, err
 	}
 
+	scheduleTime := strings.TrimSpace(session.StartTime)
+	if session.EndTime != "" {
+		scheduleTime = strings.TrimSpace(session.StartTime + " - " + session.EndTime)
+	}
 	return &ScanQRResponse{
 		SessionID:      session.ID,
 		ClassID:        session.ClassID,
 		SubjectID:      session.SubjectID,
+		SubjectClassID: session.SubjectClassID,
 		SubjectName:    session.SubjectName,
+		TeacherName:    session.TeacherName,
+		Room:           session.Room,
+		ScheduleDay:    session.SessionDate,
+		ScheduleTime:   scheduleTime,
 		MeetingNumber:  session.MeetingNumber,
 		MeetingTitle:   session.Title,
 		Status:         "H",
@@ -342,8 +351,20 @@ func (s *service) UpdateSessionRecords(ctx context.Context, userID, sessionID st
 		return err
 	}
 
+	enrolled, err := s.repo.GetClassEnrolledStudents(ctx, session.ClassID)
+	if err != nil {
+		return err
+	}
+	enrolledSet := make(map[string]struct{}, len(enrolled))
+	for _, st := range enrolled {
+		enrolledSet[st.StudentID] = struct{}{}
+	}
+
 	normalized := make([]UpdateRecordItemInput, 0, len(req.Records))
 	for _, item := range req.Records {
+		if _, ok := enrolledSet[item.StudentID]; !ok {
+			return ErrStudentNotEnrolled
+		}
 		code := strings.ToUpper(strings.TrimSpace(item.Status))
 		if code != "H" && code != "I" && code != "S" && code != "A" {
 			return ErrInvalidAttendanceCode
@@ -364,9 +385,14 @@ func (s *service) GetClassMatrix(ctx context.Context, userID, classID, subjectID
 		return nil, err
 	}
 
-	enrolled, err := s.repo.GetClassEnrolledStudents(ctx, classID)
-	if err != nil {
-		return nil, err
+	var enrolled []SessionStudentRecordDTO
+	if len(sessions) > 0 && len(sessions[0].Records) > 0 {
+		enrolled = sessions[0].Records
+	} else {
+		enrolled, err = s.repo.GetClassEnrolledStudents(ctx, classID)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	rows := make([]MatrixStudentRowDTO, 0, len(enrolled))
@@ -439,6 +465,14 @@ func (s *service) ReviewLeaveRequest(ctx context.Context, userID, leaveID string
 	status := strings.ToUpper(strings.TrimSpace(req.Status))
 	if status != "APPROVED" && status != "REJECTED" {
 		return nil, ErrInvalidReviewStatus
+	}
+
+	leave, err := s.repo.FindLeaveRequestByID(ctx, leaveID)
+	if err != nil {
+		return nil, err
+	}
+	if _, _, err := s.repo.CheckTeacherClassAccess(ctx, teacherID, leave.ClassID, ""); err != nil {
+		return nil, err
 	}
 
 	updated, err := s.repo.ReviewLeaveRequest(ctx, leaveID, teacherID, status)
