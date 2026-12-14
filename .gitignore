@@ -1,3 +1,5 @@
 .env
 .dosa
 *.exe
+uploads/*
+!uploads/.gitkeep
