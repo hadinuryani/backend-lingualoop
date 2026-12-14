@@ -1,11 +1,13 @@
 package file
 
 import (
+	"bytes"
 	"context"
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"path/filepath"
@@ -15,7 +17,6 @@ import (
 
 	"backend-lingualoop/pkg/storage"
 	"github.com/google/uuid"
-	"log/slog"
 )
 
 type Service interface {
@@ -80,45 +81,57 @@ func (s *service) UploadImage(ctx context.Context, file multipart.File, header *
 
 	// Read first 512 bytes for MIME detection
 	buffer := make([]byte, 512)
-	_, err := file.Read(buffer)
+	n, err := file.Read(buffer)
 	if err != nil && err != io.EOF {
 		return nil, ErrSystemFail
 	}
 
-	mimeType := http.DetectContentType(buffer)
-	if mimeType != "image/jpeg" && mimeType != "image/png" && mimeType != "image/webp" {
+	mimeType := http.DetectContentType(buffer[:n])
+	allowedImageExts := map[string]string{
+		".jpg":  "image/jpeg",
+		".jpeg": "image/jpeg",
+		".png":  "image/png",
+		".webp": "image/webp",
+	}
+	ext := strings.ToLower(filepath.Ext(filepath.Base(header.Filename)))
+	expectedMime, extAllowed := allowedImageExts[ext]
+	if !extAllowed || (mimeType != "image/jpeg" && mimeType != "image/png" && mimeType != "image/webp") || mimeType != expectedMime {
 		return nil, ErrInvalidFileType
 	}
 
-	// Reset file pointer to beginning for DecodeConfig
-	_, err = file.Seek(0, io.SeekStart)
-	if err != nil {
+	// Reset file pointer to beginning for DecodeConfig (now supports JPEG, PNG, and WebP)
+	if _, err = file.Seek(0, io.SeekStart); err != nil {
 		return nil, ErrSystemFail
 	}
-
 	config, _, err := image.DecodeConfig(file)
 	if err != nil {
 		slog.Warn("Failed to decode image config (possible malicious file)", "error", err)
 		return nil, ErrInvalidFileType
 	}
-
 	if config.Width < 200 || config.Height < 200 {
-		return nil, ErrInvalidFileType // Or custom ErrImageTooSmall
+		return nil, ErrInvalidFileType
 	}
 	if config.Width > 4000 || config.Height > 4000 {
-		return nil, ErrFileTooLarge // Or custom ErrImageTooLarge
+		return nil, ErrFileTooLarge
 	}
 
-	// Reset pointer again for saving
-	_, err = file.Seek(0, io.SeekStart)
-	if err != nil {
+	// Reset pointer again, resize & compress to WebP before saving
+	if _, err = file.Seek(0, io.SeekStart); err != nil {
 		return nil, ErrSystemFail
 	}
 
-	folder := "public/" + resourceType // e.g. "public/majors"
+	webpBytes, _, _, err := compressImageToWebP(file, DefaultAvatarMaxDim, DefaultWebPQuality)
+	if err != nil {
+		slog.Warn("Failed to compress image to WebP", "error", err)
+		return nil, ErrInvalidFileType
+	}
 
-	// Save via storage interface
-	info, err := s.storage.Save(ctx, file, folder, header.Filename, mimeType)
+	safeResource := sanitizeResourceType(resourceType)
+	folder := "public/" + safeResource // e.g. "public/majors"
+	storedName := replaceExtWithWebP(header.Filename)
+
+	// Save compressed WebP via storage interface
+	info, err := s.storage.Save(ctx, bytes.NewReader(webpBytes), folder, storedName, "image/webp")
 	if err != nil {
 		slog.Error("Failed to save file to storage", "error", err)
 		return nil, ErrSystemFail
@@ -127,7 +140,7 @@ func (s *service) UploadImage(ctx context.Context, file multipart.File, header *
 	now := time.Now()
 	f := &File{
 		ID:           uuid.New().String(),
-		ResourceType: resourceType,
+		ResourceType: safeResource,
 		StoragePath:  info.Path,
 		OriginalName: header.Filename,
 		MimeType:     info.MimeType,
@@ -171,6 +184,27 @@ func (s *service) UploadFile(ctx context.Context, file multipart.File, header *m
 	}
 
 	mimeType := http.DetectContentType(buffer[:n])
+	// Reject active web content disguised behind allowed extensions
+	if strings.HasPrefix(mimeType, "text/html") ||
+		strings.Contains(mimeType, "javascript") ||
+		strings.Contains(mimeType, "svg+xml") {
+		return nil, ErrInvalidFileType
+	}
+	if (ext == ".jpg" || ext == ".jpeg") && mimeType != "image/jpeg" {
+		return nil, ErrInvalidFileType
+	}
+	if ext == ".png" && mimeType != "image/png" {
+		return nil, ErrInvalidFileType
+	}
+	if ext == ".webp" && mimeType != "image/webp" {
+		return nil, ErrInvalidFileType
+	}
+	if ext == ".gif" && mimeType != "image/gif" {
+		return nil, ErrInvalidFileType
+	}
+	if ext == ".pdf" && mimeType != "application/pdf" {
+		return nil, ErrInvalidFileType
+	}
 	if headerMime := header.Header.Get("Content-Type"); headerMime != "" && mimeType == "application/octet-stream" {
 		mimeType = headerMime
 	}
@@ -180,7 +214,22 @@ func (s *service) UploadFile(ctx context.Context, file multipart.File, header *m
 	}
 
 	folder := "public/" + sanitizeResourceType(resourceType)
-	info, err := s.storage.Save(ctx, file, folder, header.Filename, mimeType)
+	var uploadReader io.Reader = file
+	storedFilename := header.Filename
+
+	// Compress JPEG/PNG/WebP images to WebP to reduce server storage usage
+	if ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp" {
+		webpBytes, _, _, err := compressImageToWebP(file, DefaultImageMaxDim, DefaultWebPQuality)
+		if err != nil {
+			slog.Warn("Failed to compress uploaded image to WebP", "filename", header.Filename, "error", err)
+			return nil, ErrInvalidFileType
+		}
+		uploadReader = bytes.NewReader(webpBytes)
+		storedFilename = replaceExtWithWebP(header.Filename)
+		mimeType = "image/webp"
+	}
+
+	info, err := s.storage.Save(ctx, uploadReader, folder, storedFilename, mimeType)
 	if err != nil {
 		slog.Error("Failed to save uploaded file to storage", "error", err)
 		return nil, ErrSystemFail

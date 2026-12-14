@@ -20,9 +20,10 @@ func NewHandler(service Service) *Handler {
 
 // UploadImage handles image upload specifically
 func (h *Handler) UploadImage(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, MaxImageSize+1<<20)
 	file, header, err := c.Request.FormFile("file")
 	if err != nil {
-		response.Error(c, http.StatusBadRequest, "File tidak ditemukan dalam request", nil)
+		response.Error(c, http.StatusBadRequest, "File tidak ditemukan atau melebihi batas ukuran", nil)
 		return
 	}
 	defer file.Close()
@@ -33,16 +34,13 @@ func (h *Handler) UploadImage(c *gin.Context) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
 	defer cancel()
 
-	// Optionally get user ID if authenticated
 	var uploadedBy *string
-	// userID, exists := c.Get("user_id")
-	// if exists {
-	// 	idStr := userID.(string)
-	// 	uploadedBy = &idStr
-	// }
+	if userID := c.GetString(middleware.CtxUserID); userID != "" {
+		uploadedBy = &userID
+	}
 
 	res, err := h.service.UploadImage(ctx, file, header, resourceType, uploadedBy)
 	if err != nil {
@@ -59,9 +57,10 @@ func (h *Handler) UploadImage(c *gin.Context) {
 
 // UploadFile handles general file upload (images, PDFs, documents, media) for authenticated users
 func (h *Handler) UploadFile(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, MaxFileSize+1<<20)
 	file, header, err := c.Request.FormFile("file")
 	if err != nil {
-		response.Error(c, http.StatusBadRequest, "File tidak ditemukan dalam request", nil)
+		response.Error(c, http.StatusBadRequest, "File tidak ditemukan atau melebihi batas ukuran", nil)
 		return
 	}
 	defer file.Close()

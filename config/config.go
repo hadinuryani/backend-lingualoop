@@ -10,7 +10,6 @@ type Config struct {
 	App      App
 	Database Database
 	JWT      JWT
-	Gmail    Gmail
 }
 
 var cfg *Config
@@ -26,7 +25,6 @@ func LoadConfig() *Config {
 		App:      LoadAppConfig(),
 		Database: LoadDatabaseConfig(),
 		JWT:      LoadJWTConfig(),
-		Gmail:    LoadGmailConfig(),
 	}
 
 	return cfg
