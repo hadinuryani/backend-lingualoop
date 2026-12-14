@@ -2,6 +2,8 @@ package bootstrap
 
 import (
 	"database/sql"
+	"os"
+	"strings"
 
 	"backend-lingualoop/config"
 	_ "backend-lingualoop/docs"
@@ -59,7 +61,14 @@ func SetupApp(db *sql.DB, isProduction bool) *gin.Engine {
 		jwtManager := jwt.NewManager(cfg.JWT.Secret, cfg.JWT.ExpirationHours)
 
 		// Setup Storage
-		baseURL := "http://localhost:" + cfg.App.Port // TODO: Get from env config for production
+		baseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("APP_BASE_URL")), "/")
+		if baseURL == "" {
+			if railwayDomain := strings.TrimSpace(os.Getenv("RAILWAY_PUBLIC_DOMAIN")); railwayDomain != "" {
+				baseURL = "https://" + strings.TrimPrefix(strings.TrimPrefix(railwayDomain, "https://"), "http://")
+			} else {
+				baseURL = "http://localhost:" + cfg.App.Port
+			}
+		}
 		store := storage.NewLocalStorage("./uploads", baseURL+"/uploads")
 
 		// Register Public Route
