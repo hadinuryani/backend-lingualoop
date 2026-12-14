@@ -174,7 +174,7 @@ func (h *Handler) GetMyClassMembers(c *gin.Context) {
 		h.handleError(c, err)
 		return
 	}
-	response.Success(c, http.StatusOK, "Berhasil mengambil daftar orang di kelas", res)
+	response.Success(c, http.StatusOK, "Berhasil mengambil daftar anggota kelas", res)
 }
 
 func (h *Handler) GetMyGrades(c *gin.Context) {

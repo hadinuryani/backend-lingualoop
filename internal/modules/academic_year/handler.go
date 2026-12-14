@@ -403,11 +403,11 @@ func (h *Handler) FinalizePromotion(c *gin.Context) {
 			response.Error(c, http.StatusNotFound, err.Error(), nil)
 			return
 		}
-		if err.Error() == "academic year is not ready for promotion" || err.Error() == "target academic year not found" {
+		if errors.Is(err, ErrPromotionNotReady) || errors.Is(err, ErrTargetYearNotFound) {
 			response.Error(c, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
-		if err.Error() == "promotion already processed or is running" {
+		if errors.Is(err, ErrPromotionAlreadyRunning) {
 			response.Error(c, http.StatusConflict, err.Error(), nil)
 			return
 		}

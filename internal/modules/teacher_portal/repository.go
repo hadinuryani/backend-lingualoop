@@ -27,7 +27,7 @@ type Repository interface {
 	UpdateProfileByUserID(ctx context.Context, userID string, req UpdateTeacherProfileRequest) (*TeacherProfileDTO, error)
 	GetPasswordHashByUserID(ctx context.Context, userID string) (string, error)
 	ChangePassword(ctx context.Context, userID, newPasswordHash string) error
-	GetHomeroomDashboard(ctx context.Context, teacherID, requestedClassID string) (*HomeroomDashboardResponse, error)
+	GetHomeroomData(ctx context.Context, teacherID, requestedClassID string) (*homeroomRawData, error)
 	CreateHomeroomFeedback(ctx context.Context, teacherID, classID string, req CreateHomeroomFeedbackRequest) (*HomeroomFeedbackDTO, error)
 	GetNotificationPreferences(ctx context.Context, teacherID string) (*NotificationPreferencesDTO, error)
 	UpdateNotificationPreferences(ctx context.Context, teacherID string, req NotificationPreferencesDTO) (*NotificationPreferencesDTO, error)
@@ -208,7 +208,7 @@ func (r *repository) GetSchedulesByTeacherID(ctx context.Context, teacherID stri
 			sch.period,
 			c.id as class_id,
 			c.class_name,
-			tsc.classroom,
+			COALESCE(tsc.classroom, ''),
 			s.name as subject_name,
 			COALESCE(m.name, 'Umum') as major_name
 		FROM schedules sch

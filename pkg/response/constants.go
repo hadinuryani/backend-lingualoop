@@ -7,7 +7,4 @@ const (
 	MsgDeleted       = "Data berhasil dihapus"
 	MsgInternalError = "Terjadi kesalahan pada server"
 	MsgBadRequest    = "Data yang dikirim tidak valid"
-	MsgUnauthorized  = "Sesi tidak valid atau telah berakhir"
-	MsgForbidden     = "Anda tidak memiliki akses ke sumber daya ini"
-	MsgNotFound      = "Data tidak ditemukan"
 )

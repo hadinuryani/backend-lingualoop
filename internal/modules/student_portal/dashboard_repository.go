@@ -43,9 +43,17 @@ func (r *repository) GetUpcomingTasksForClass(ctx context.Context, studentID, cl
 	query := `
 		SELECT
 			a.id,
+			ac.class_id,
+			a.subject_id,
 			sub.name,
 			a.title,
 			a.type,
+			COALESCE(a.submission_type, 'FILE'),
+			COALESCE((
+				SELECT COUNT(*)
+				FROM questions aq
+				WHERE aq.assignment_id = a.id AND aq.deleted_at IS NULL
+			), 0),
 			a.deadline_at
 		FROM assignment_classes ac
 		JOIN assignments a ON a.id = ac.assignment_id
@@ -71,7 +79,17 @@ func (r *repository) GetUpcomingTasksForClass(ctx context.Context, studentID, cl
 	for rows.Next() {
 		var row DashboardTaskRow
 		var dlNull sql.NullTime
-		if err := rows.Scan(&row.AssignmentID, &row.SubjectName, &row.Title, &row.TypeLabel, &dlNull); err != nil {
+		if err := rows.Scan(
+			&row.AssignmentID,
+			&row.ClassID,
+			&row.SubjectID,
+			&row.SubjectName,
+			&row.Title,
+			&row.TypeLabel,
+			&row.SubmissionType,
+			&row.QuestionsCount,
+			&dlNull,
+		); err != nil {
 			return nil, fmt.Errorf("gagal scan tugas aktif siswa: %w", err)
 		}
 		row.ID = row.AssignmentID
@@ -88,6 +106,21 @@ func (r *repository) GetRecentAnnouncementsForClass(ctx context.Context, classID
 	query := `
 		SELECT
 			ca.id,
+			ca.class_id,
+			COALESCE((
+				SELECT tsc.subject_id
+				FROM teacher_subject_classes tsc
+				JOIN teachers t ON t.id = tsc.teacher_id
+				WHERE tsc.class_id = ca.class_id AND t.user_id = u.id AND tsc.academic_year_id = ? AND tsc.deleted_at IS NULL
+				LIMIT 1
+			), '') as subject_id,
+			COALESCE((
+				SELECT tsc.id
+				FROM teacher_subject_classes tsc
+				JOIN teachers t ON t.id = tsc.teacher_id
+				WHERE tsc.class_id = ca.class_id AND t.user_id = u.id AND tsc.academic_year_id = ? AND tsc.deleted_at IS NULL
+				LIMIT 1
+			), '') as subject_class_id,
 			COALESCE(u.full_name, 'Guru Mapel') as teacher_name,
 			COALESCE((
 				SELECT sub.name
@@ -106,7 +139,7 @@ func (r *repository) GetRecentAnnouncementsForClass(ctx context.Context, classID
 		LIMIT 5
 	`
 
-	rows, err := r.db.QueryContext(ctx, query, academicYearID, classID)
+	rows, err := r.db.QueryContext(ctx, query, academicYearID, academicYearID, academicYearID, classID)
 	if err != nil {
 		return nil, fmt.Errorf("gagal query pengumuman terbaru kelas: %w", err)
 	}
@@ -115,7 +148,16 @@ func (r *repository) GetRecentAnnouncementsForClass(ctx context.Context, classID
 	list := []DashboardAnnouncementRow{}
 	for rows.Next() {
 		var item DashboardAnnouncementRow
-		if err := rows.Scan(&item.ID, &item.TeacherName, &item.SubjectName, &item.Content, &item.CreatedAt); err != nil {
+		if err := rows.Scan(
+			&item.ID,
+			&item.ClassID,
+			&item.SubjectID,
+			&item.SubjectClassID,
+			&item.TeacherName,
+			&item.SubjectName,
+			&item.Content,
+			&item.CreatedAt,
+		); err != nil {
 			return nil, fmt.Errorf("gagal scan pengumuman kelas: %w", err)
 		}
 		list = append(list, item)

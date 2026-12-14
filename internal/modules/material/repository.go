@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"backend-lingualoop/pkg/dbutil"
 	"github.com/google/uuid"
 )
 
@@ -344,24 +345,17 @@ func (r *repository) CreateMaterial(ctx context.Context, classID, userID string,
 	defer tx.Rollback()
 
 	// 1. Fetch Teacher ID
-	var teacherID string
-	queryTeacher := `SELECT id FROM teachers WHERE user_id = ? AND deleted_at IS NULL LIMIT 1`
-	if err := tx.QueryRowContext(ctx, queryTeacher, userID).Scan(&teacherID); err != nil {
+	teacherID, err := dbutil.GetTeacherIDByUserID(ctx, tx, userID)
+	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, fmt.Errorf("data profil guru tidak ditemukan: %w", err)
 		}
 		return nil, fmt.Errorf("gagal mengambil ID guru: %w", err)
 	}
 
-	// 2. Fetch active Academic Year ID and Semester
-	var academicYearID, semesterVal string
-	queryAy := `
-		SELECT id, CASE WHEN sem_genap_status != 'Belum Aktif' THEN 'GENAP' ELSE 'GANJIL' END AS semester
-		FROM academic_years 
-		WHERE status = 'Aktif' AND deleted_at IS NULL 
-		ORDER BY created_at DESC LIMIT 1
-	`
-	if err := tx.QueryRowContext(ctx, queryAy).Scan(&academicYearID, &semesterVal); err != nil {
+	// 2. Fetch active Academic Year ID and active Semester
+	academicYearID, semesterVal, err := dbutil.GetActiveAcademicYearSemester(ctx, tx)
+	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrAcademicYearNotFound
 		}
@@ -476,7 +470,7 @@ func (r *repository) UpdateMaterial(ctx context.Context, materialID string, req 
 		return nil, ErrMaterialNotFound
 	}
 
-	// Delete old attachment files (table has no deleted_at column)
+	// Replace attachment files (material_files has no deleted_at column)
 	if _, err := tx.ExecContext(ctx, `DELETE FROM material_files WHERE material_id = ?`, materialID); err != nil {
 		return nil, fmt.Errorf("gagal mereset lampiran lama: %w", err)
 	}
@@ -522,7 +516,6 @@ func (r *repository) DeleteMaterial(ctx context.Context, materialID string) erro
 	if _, err := tx.ExecContext(ctx, queryMF, materialID); err != nil {
 		return fmt.Errorf("gagal hapus file lampiran materi: %w", err)
 	}
-
 	return tx.Commit()
 }
 
@@ -629,7 +622,7 @@ func (r *repository) batchGetAttachments(ctx context.Context, materialIDs []stri
 		return attachmentsMap, nil
 	}
 
-	inClause, args := buildInClause(materialIDs)
+	inClause, args := dbutil.BuildInClause(materialIDs)
 	query := fmt.Sprintf(`
 		SELECT id, material_id, file_url, file_name, file_type, file_size, sort_order
 		FROM material_files
@@ -647,8 +640,9 @@ func (r *repository) batchGetAttachments(ctx context.Context, materialIDs []stri
 		var att MaterialFileDTO
 		var matID string
 		var sizeBytes int64
+		var sortOrder int
 
-		if err := rows.Scan(&att.ID, &matID, &att.URL, &att.Name, &att.Type, &sizeBytes, &att.Size); err != nil {
+		if err := rows.Scan(&att.ID, &matID, &att.URL, &att.Name, &att.Type, &sizeBytes, &sortOrder); err != nil {
 			return nil, fmt.Errorf("gagal scan attachment: %w", err)
 		}
 

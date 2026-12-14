@@ -58,8 +58,8 @@ func (m *mockRepository) GetPasswordHashByUserID(ctx context.Context, userID str
 func (m *mockRepository) ChangePassword(ctx context.Context, userID, newPasswordHash string) error {
 	return m.changeErr
 }
-func (m *mockRepository) GetHomeroomDashboard(ctx context.Context, teacherID, requestedClassID string) (*HomeroomDashboardResponse, error) {
-	return &HomeroomDashboardResponse{}, nil
+func (m *mockRepository) GetHomeroomData(ctx context.Context, teacherID, requestedClassID string) (*homeroomRawData, error) {
+	return &homeroomRawData{}, nil
 }
 func (m *mockRepository) CreateHomeroomFeedback(ctx context.Context, teacherID, classID string, req CreateHomeroomFeedbackRequest) (*HomeroomFeedbackDTO, error) {
 	return &HomeroomFeedbackDTO{}, nil

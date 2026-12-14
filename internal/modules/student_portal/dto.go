@@ -57,26 +57,36 @@ type DashboardStatsDTO struct {
 }
 
 type DashboardTaskDTO struct {
-	ID           string     `json:"id"`
-	Title        string     `json:"title"`
-	Subject      string     `json:"subject"`
-	TypeLabel    string     `json:"typeLabel"`
-	DeadlineText string     `json:"deadlineText"`
-	DeadlineAt   *time.Time `json:"deadlineAt,omitempty"`
-	IsUrgent     bool       `json:"isUrgent"`
+	ID             string     `json:"id"`
+	ClassID        string     `json:"classId,omitempty"`
+	SubjectID      string     `json:"subjectId,omitempty"`
+	Title          string     `json:"title"`
+	Subject        string     `json:"subject"`
+	TypeLabel      string     `json:"typeLabel"`
+	SubmissionType string     `json:"submissionType,omitempty"`
+	QuestionsCount int        `json:"questionsCount,omitempty"`
+	DeadlineText   string     `json:"deadlineText"`
+	DeadlineAt     *time.Time `json:"deadlineAt,omitempty"`
+	IsUrgent       bool       `json:"isUrgent"`
 }
 
 type DashboardAnnouncementDTO struct {
-	ID          string `json:"id"`
-	TeacherName string `json:"teacherName"`
-	SubjectName string `json:"subjectName"`
-	DateLabel   string `json:"dateLabel"`
-	Content     string `json:"content"`
+	ID             string `json:"id"`
+	ClassID        string `json:"classId,omitempty"`
+	SubjectID      string `json:"subjectId,omitempty"`
+	SubjectClassID string `json:"subjectClassId,omitempty"`
+	TeacherName    string `json:"teacherName"`
+	SubjectName    string `json:"subjectName"`
+	DateLabel      string `json:"dateLabel"`
+	Content        string `json:"content"`
 }
 
 type StudentDashboardResponse struct {
 	StudentName         string                     `json:"studentName"`
 	ClassName           string                     `json:"className"`
+	AcademicYear        string                     `json:"academicYear,omitempty"`
+	Semester            string                     `json:"semester,omitempty"`
+	ServerTime          string                     `json:"serverTime"`
 	Stats               DashboardStatsDTO          `json:"stats"`
 	TodaySchedule       []ScheduleSlotDTO          `json:"todaySchedule"`
 	UpcomingTasks       []DashboardTaskDTO         `json:"upcomingTasks"`
@@ -100,6 +110,9 @@ type ScheduleSlotDTO struct {
 type StudentScheduleResponse struct {
 	ClassName      string                        `json:"className"`
 	AcademicYear   string                        `json:"academicYear"`
+	Semester       string                        `json:"semester,omitempty"`
+	TodayDay       string                        `json:"todayDay,omitempty"`
+	ServerTime     string                        `json:"serverTime"`
 	TodaySchedule  []ScheduleSlotDTO             `json:"todaySchedule"`
 	WeeklySchedule map[string][]ScheduleSlotDTO  `json:"weeklySchedule"`
 }
@@ -107,20 +120,25 @@ type StudentScheduleResponse struct {
 // ==================== FITUR 4: KELAS & MAPEL ====================
 
 type StudentSubjectClassDTO struct {
-	ID                string  `json:"id"`
-	ClassID           string  `json:"classId"`
-	SubjectID         string  `json:"subjectId"`
-	Code              string  `json:"code"`
-	SubjectName       string  `json:"subjectName"`
-	TeacherName       string  `json:"teacherName"`
-	TeacherPhoto      *string `json:"teacherPhoto"`
-	ClassName         string  `json:"className"`
-	Room              string  `json:"room"`
-	ScheduleDay       string  `json:"scheduleDay"`
-	ScheduleTime      string  `json:"scheduleTime"`
-	ActiveTasksCount  int     `json:"activeTasksCount"`
-	UnreadMaterials   int     `json:"unreadMaterials"`
-	HomeroomTeacher   string  `json:"homeroomTeacher,omitempty"`
+	ID               string  `json:"id"`
+	ClassID          string  `json:"classId"`
+	SubjectID        string  `json:"subjectId"`
+	Code             string  `json:"code"`
+	SubjectName      string  `json:"subjectName"`
+	TeacherID        string  `json:"teacherId,omitempty"`
+	TeacherName      string  `json:"teacherName"`
+	TeacherPhoto     *string `json:"teacherPhoto"`
+	TeacherEmail     string  `json:"teacherEmail,omitempty"`
+	TeacherPhone     string  `json:"teacherPhone,omitempty"`
+	TeacherNIP       string  `json:"teacherNip,omitempty"`
+	ClassName        string  `json:"className"`
+	Room             string  `json:"room"`
+	ScheduleDay      string  `json:"scheduleDay"`
+	ScheduleTime     string  `json:"scheduleTime"`
+	SchedulePeriod   int     `json:"-"`
+	ActiveTasksCount int     `json:"activeTasksCount"`
+	UnreadMaterials  int     `json:"unreadMaterials"`
+	HomeroomTeacher  string  `json:"homeroomTeacher,omitempty"`
 }
 
 type StudentClassesResponse struct {
@@ -134,6 +152,7 @@ type ClassTeacherMemberDTO struct {
 	FullName  string  `json:"fullName"`
 	NIP       string  `json:"nip"`
 	Email     string  `json:"email"`
+	Phone     string  `json:"phone,omitempty"`
 	Photo     *string `json:"photo"`
 	RoleLabel string  `json:"roleLabel"`
 	Subject   string  `json:"subject,omitempty"`

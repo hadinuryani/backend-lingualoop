@@ -33,14 +33,10 @@ type service struct {
 }
 
 func NewService(repo Repository, store storage.Storage) Service {
-	loc, err := time.LoadLocation("Asia/Jakarta")
-	if err != nil {
-		loc = time.FixedZone("WIB", 7*60*60)
-	}
 	return &service{
 		repo:    repo,
 		storage: store,
-		loc:     loc,
+		loc:     dateutil.JakartaLocation(),
 	}
 }
 
@@ -198,51 +194,18 @@ func (s *service) mapSchedule(tsch TeacherSchedule, cfg *ScheduleConfig, now tim
 }
 
 func fmtPeriodTime(start, end time.Time) string {
-	if start.IsZero() || end.IsZero() {
-		return ""
-	}
-	return fmt.Sprintf("%s - %s", start.Format("15:04"), end.Format("15:04"))
+	return dateutil.FormatPeriodTime(start, end)
 }
 
 func (s *service) buildScheduleTime(cfg *ScheduleConfig, period int, now time.Time) (time.Time, time.Time, error) {
 	if cfg == nil {
 		return time.Time{}, time.Time{}, errors.New("konfigurasi jadwal tidak tersedia")
 	}
-	if period <= 0 {
-		return time.Time{}, time.Time{}, errors.New("periode jadwal tidak valid")
-	}
-	if cfg.PeriodDuration <= 0 {
-		return time.Time{}, time.Time{}, errors.New("durasi periode jadwal tidak valid")
-	}
-	if cfg.PeriodsPerDay > 0 && period > cfg.PeriodsPerDay {
-		return time.Time{}, time.Time{}, errors.New("periode melebihi batas maksimum jam pelajaran per hari")
-	}
-
-	startTime, err := time.ParseInLocation("15:04", cfg.StartTime, s.loc)
-	if err != nil {
-		return time.Time{}, time.Time{}, fmt.Errorf("format start_time (%s) tidak valid: %w", cfg.StartTime, err)
-	}
-
-	startBase := time.Date(now.Year(), now.Month(), now.Day(), startTime.Hour(), startTime.Minute(), 0, 0, s.loc)
-
-	startPeriod := startBase.Add(time.Duration(period-1) * time.Duration(cfg.PeriodDuration) * time.Minute)
-	endPeriod := startPeriod.Add(time.Duration(cfg.PeriodDuration) * time.Minute)
-
-	return startPeriod, endPeriod, nil
+	return dateutil.BuildPeriodWindow(s.loc, cfg.StartTime, cfg.PeriodsPerDay, cfg.PeriodDuration, period, now)
 }
 
 func (s *service) calculateStatus(scheduleDay, todayStr string, now time.Time, startPeriod, endPeriod time.Time) string {
-	if scheduleDay != todayStr {
-		return StatusUpcoming
-	}
-	switch {
-	case now.Before(startPeriod):
-		return StatusUpcoming
-	case !now.Before(endPeriod):
-		return StatusFinished
-	default:
-		return StatusRunning
-	}
+	return dateutil.CalculateScheduleSlotStatus(scheduleDay, todayStr, now, startPeriod, endPeriod, StatusUpcoming, StatusRunning, StatusFinished)
 }
 
 func (s *service) GetProfile(ctx context.Context, userID string) (*TeacherProfileDTO, error) {
@@ -302,7 +265,11 @@ func (s *service) GetHomeroomDashboard(ctx context.Context, userID, requestedCla
 	if err != nil {
 		return nil, err
 	}
-	return s.repo.GetHomeroomDashboard(ctx, teacherID, requestedClassID)
+	raw, err := s.repo.GetHomeroomData(ctx, teacherID, requestedClassID)
+	if err != nil {
+		return nil, err
+	}
+	return assembleHomeroomDashboard(raw), nil
 }
 
 func (s *service) CreateHomeroomFeedback(ctx context.Context, userID, classID string, req CreateHomeroomFeedbackRequest) (*HomeroomFeedbackDTO, error) {

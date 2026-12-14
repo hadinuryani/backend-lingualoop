@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"backend-lingualoop/pkg/dbutil"
 	"github.com/google/uuid"
 )
 
@@ -351,24 +352,17 @@ func (r *repository) CreateAssignment(ctx context.Context, classID, userID strin
 	defer tx.Rollback()
 
 	// 1. Fetch Teacher ID
-	var teacherID string
-	queryTeacher := `SELECT id FROM teachers WHERE user_id = ? AND deleted_at IS NULL LIMIT 1`
-	if err := tx.QueryRowContext(ctx, queryTeacher, userID).Scan(&teacherID); err != nil {
+	teacherID, err := dbutil.GetTeacherIDByUserID(ctx, tx, userID)
+	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, fmt.Errorf("data profil guru tidak ditemukan: %w", err)
 		}
 		return nil, fmt.Errorf("gagal mengambil ID guru: %w", err)
 	}
 
-	// 2. Fetch active Academic Year ID and Semester with parameterized binding
-	var academicYearID, semesterVal string
-	queryAy := `
-		SELECT id, CASE WHEN sem_genap_status != 'Belum Aktif' THEN 'GENAP' ELSE 'GANJIL' END AS semester
-		FROM academic_years 
-		WHERE status = ? AND deleted_at IS NULL 
-		ORDER BY created_at DESC LIMIT 1
-	`
-	if err := tx.QueryRowContext(ctx, queryAy, AcademicYearStatusActive).Scan(&academicYearID, &semesterVal); err != nil {
+	// 2. Fetch active Academic Year ID and active Semester
+	academicYearID, semesterVal, err := dbutil.GetActiveAcademicYearSemester(ctx, tx)
+	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrAcademicYearNotFound
 		}
@@ -676,7 +670,7 @@ func (r *repository) batchGetQuestions(ctx context.Context, assIDs []string, use
 		answerColumns = "'' as correct_answer, '' as answer_guide"
 	}
 
-	inClause, args := buildInClause(assIDs)
+	inClause, args := dbutil.BuildInClause(assIDs)
 	query := fmt.Sprintf(`
 		SELECT id, assignment_id, question_type, question_text, COALESCE(question_image, '') as question_image,
 		       COALESCE(options, '[]') as options, %s, points, sort_order

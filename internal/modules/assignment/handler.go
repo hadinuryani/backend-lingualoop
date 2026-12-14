@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"time"
 
 	"backend-lingualoop/internal/middleware"
@@ -41,7 +40,7 @@ func (h *Handler) GetClassAssignments(c *gin.Context) {
 	userID := c.GetString(middleware.CtxUserID)
 	userRole := UserRole(c.GetString(middleware.CtxRole))
 
-	page, limit, err := parsePagination(c)
+	page, limit, err := response.ParsePaginationQuery(c, 20)
 	if err != nil {
 		response.Error(c, http.StatusBadRequest, err.Error(), nil)
 		return
@@ -224,7 +223,7 @@ func (h *Handler) GetAssignmentComments(c *gin.Context) {
 	userID := c.GetString(middleware.CtxUserID)
 	userRole := UserRole(c.GetString(middleware.CtxRole))
 
-	page, limit, err := parsePagination(c)
+	page, limit, err := response.ParsePaginationQuery(c, 20)
 	if err != nil {
 		response.Error(c, http.StatusBadRequest, err.Error(), nil)
 		return
@@ -302,23 +301,6 @@ func (h *Handler) DeleteComment(c *gin.Context) {
 	}
 
 	response.Success(c, http.StatusOK, "Komentar tugas berhasil dihapus", nil)
-}
-
-func parsePagination(c *gin.Context) (int, int, error) {
-	pageStr := c.DefaultQuery("page", "1")
-	limitStr := c.DefaultQuery("limit", "20")
-
-	page, err := strconv.Atoi(pageStr)
-	if err != nil || page < 1 {
-		return 0, 0, errors.New("parameter page harus berupa angka positif")
-	}
-
-	limit, err := strconv.Atoi(limitStr)
-	if err != nil || limit < 1 {
-		return 0, 0, errors.New("parameter limit harus berupa angka positif")
-	}
-
-	return page, limit, nil
 }
 
 func handleError(c *gin.Context, err error) {

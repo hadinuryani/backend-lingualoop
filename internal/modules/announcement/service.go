@@ -3,6 +3,8 @@ package announcement
 import (
 	"context"
 	"strings"
+
+	pkgpagination "backend-lingualoop/pkg/pagination"
 )
 
 type Service interface {
@@ -29,7 +31,7 @@ func NewService(repo Repository) Service {
 }
 
 func (s *service) GetClassAnnouncements(ctx context.Context, classID, userID string, userRole UserRole, page, limit int, subjectID ...string) (*PaginatedAnnouncementsResponse, error) {
-	pagination := NormalizePagination(page, limit)
+	pagination := pkgpagination.Normalize(page, limit, 20, 50)
 
 	hasAccess, err := s.repo.CheckClassAccess(ctx, userID, userRole, classID)
 	if err != nil {
@@ -44,10 +46,7 @@ func (s *service) GetClassAnnouncements(ctx context.Context, classID, userID str
 		return nil, err
 	}
 
-	totalPages := 0
-	if total > 0 {
-		totalPages = (total + pagination.Limit - 1) / pagination.Limit
-	}
+	totalPages := pkgpagination.TotalPages(total, pagination.Limit)
 
 	return &PaginatedAnnouncementsResponse{
 		Data:       data,
@@ -210,17 +209,14 @@ func (s *service) GetAnnouncementComments(ctx context.Context, announcementID, u
 		return nil, ErrUnauthorizedAccess
 	}
 
-	pagination := NormalizePagination(page, limit)
+	pagination := pkgpagination.Normalize(page, limit, 20, 50)
 
 	data, total, err := s.repo.GetPaginatedCommentsByAnnouncementID(ctx, announcementID, pagination)
 	if err != nil {
 		return nil, err
 	}
 
-	totalPages := 0
-	if total > 0 {
-		totalPages = (total + pagination.Limit - 1) / pagination.Limit
-	}
+	totalPages := pkgpagination.TotalPages(total, pagination.Limit)
 
 	return &PaginatedCommentsResponse{
 		Data:       data,

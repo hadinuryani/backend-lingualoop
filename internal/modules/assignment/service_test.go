@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"testing"
+
+	"backend-lingualoop/pkg/dbutil"
+	pkgpagination "backend-lingualoop/pkg/pagination"
 )
 // Mock Repository
 
@@ -102,7 +105,7 @@ func TestNormalizePagination(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			res := NormalizePagination(tt.page, tt.limit)
+			res := pkgpagination.Normalize(tt.page, tt.limit, 20, 50)
 			if res.Page != tt.wantPage || res.Limit != tt.wantLimit || res.Offset != tt.wantOffset {
 				t.Errorf("NormalizePagination(%d, %d) = %+v, want Page=%d Limit=%d Offset=%d",
 					tt.page, tt.limit, res, tt.wantPage, tt.wantLimit, tt.wantOffset)
@@ -113,14 +116,14 @@ func TestNormalizePagination(t *testing.T) {
 
 func TestBuildInClause(t *testing.T) {
 	t.Run("empty list", func(t *testing.T) {
-		clause, args := buildInClause([]string{})
+		clause, args := dbutil.BuildInClause([]string{})
 		if clause != "" || len(args) != 0 {
 			t.Errorf("expected empty clause and args, got %q, %v", clause, args)
 		}
 	})
 
 	t.Run("multiple ids", func(t *testing.T) {
-		clause, args := buildInClause([]string{"id1", "id2", "id3"})
+		clause, args := dbutil.BuildInClause([]string{"id1", "id2", "id3"})
 		if clause != "?, ?, ?" {
 			t.Errorf("expected '?, ?, ?', got %q", clause)
 		}

@@ -17,7 +17,11 @@ func (r *repository) GetProfileByUserID(ctx context.Context, userID string) (*St
 			COALESCE(NULLIF(st.class_level, ''), c.level_id, ''),
 			COALESCE(c.class_name, '-'), COALESCE(m.name, 'Umum'),
 			COALESCE(ay.year, ''),
-			COALESCE(CASE WHEN ay.sem_genap_status != 'Belum Aktif' THEN 'Genap' ELSE 'Ganjil' END, 'Ganjil'),
+			CASE
+				WHEN ay.id IS NULL THEN ''
+				WHEN ay.sem_genap_status IN ('Aktif', 'Masa Penilaian', 'Siap Ditutup', 'Terkunci') THEN 'Genap'
+				ELSE 'Ganjil'
+			END,
 			COALESCE(ht.full_name, '-')
 		FROM students st
 		JOIN users u ON u.id = st.user_id

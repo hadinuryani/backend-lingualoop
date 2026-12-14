@@ -1,6 +1,10 @@
 package announcement
 
-import "time"
+import (
+	"time"
+
+	shareddto "backend-lingualoop/internal/shared/dto"
+)
 
 type UserRole string
 
@@ -10,31 +14,11 @@ const (
 	RoleStudent UserRole = "student"
 )
 
-// AuthorDTO represents author information in responses
-type AuthorDTO struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Role  string `json:"role"`
-	Photo string `json:"photo,omitempty"`
-}
+// AuthorDTO merepresentasikan informasi penulis pengumuman pada respons API.
+type AuthorDTO = shareddto.AuthorDTO
 
-func newAuthorDTO(id, name, roleStr, photoStr string) AuthorDTO {
-	displayRole := roleStr
-	switch UserRole(roleStr) {
-	case RoleTeacher:
-		displayRole = "Guru Mata Pelajaran"
-	case RoleStudent:
-		displayRole = "Siswa"
-	case RoleAdmin:
-		displayRole = "Administrator"
-	}
-
-	return AuthorDTO{
-		ID:    id,
-		Name:  name,
-		Role:  displayRole,
-		Photo: photoStr,
-	}
+func newAuthorDTO(id, name, roleStr string, photo ...string) AuthorDTO {
+	return shareddto.NewAuthorDTO(id, name, roleStr, photo...)
 }
 
 // AttachmentDTO represents an attachment file or link

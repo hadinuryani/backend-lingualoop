@@ -10,7 +10,6 @@ type Repository interface {
 	FindAll(ctx context.Context) ([]*AcademicYear, error)
 	FindByID(ctx context.Context, id string) (*AcademicYear, error)
 	GetIDByYear(ctx context.Context, year string) (string, error)
-	CheckActiveYearExcept(ctx context.Context, id string) (bool, error)
 	ActivateYear(ctx context.Context, id string) error
 	Create(ctx context.Context, ay *AcademicYear) error
 	Update(ctx context.Context, ay *AcademicYear) error
@@ -139,15 +138,6 @@ func (r *repository) GetIDByYear(ctx context.Context, year string) (string, erro
 		return "", err
 	}
 	return id, nil
-}
-
-func (r *repository) CheckActiveYearExcept(ctx context.Context, id string) (bool, error) {
-	var exists bool
-	err := r.db.QueryRowContext(ctx, checkActiveExcept, StatusActive, id).Scan(&exists)
-	if err != nil {
-		return false, err
-	}
-	return exists, nil
 }
 
 func (r *repository) ActivateYear(ctx context.Context, id string) error {

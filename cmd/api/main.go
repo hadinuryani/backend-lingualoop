@@ -43,14 +43,15 @@ func main() {
 	}
 	defer db.Close()
 
-	// Run Database Migrations automatically on startup
-	if err := database.RunMigrations(context.Background(), db, "database/migrations"); err != nil {
-		slog.Warn("Automatic database migration error", "error", err)
+	// Jalankan migrasi otomatis saat startup dengan koneksi migrasi khusus
+	if migDB, migErr := database.ConnectMigrationDB(); migErr != nil {
+		slog.Warn("Automatic migration connection error", "error", migErr)
+	} else {
+		if err := database.RunMigrations(context.Background(), migDB, "database/migrations"); err != nil {
+			slog.Warn("Automatic database migration error", "error", err)
+		}
+		_ = migDB.Close()
 	}
-
-	// Set instance global agar GetDB() dari package lain bisa mendapatkan instance yang sama
-	database.DB = db
-
 	// 3. Inisialisasi Aplikasi (Router & Semua Modul via Bootstrap)
 	isProduction := cfg.App.Env == "production"
 	app := bootstrap.SetupApp(db, isProduction)

@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"backend-lingualoop/pkg/dateutil"
+	pkgpagination "backend-lingualoop/pkg/pagination"
 )
 
 type Service interface {
@@ -27,15 +30,11 @@ type service struct {
 }
 
 func NewService(repo Repository) Service {
-	loc, err := time.LoadLocation("Asia/Jakarta")
-	if err != nil {
-		loc = time.UTC
-	}
-	return &service{repo: repo, loc: loc}
+	return &service{repo: repo, loc: dateutil.JakartaLocation()}
 }
 
 func (s *service) GetClassAssignments(ctx context.Context, classID, userID string, userRole UserRole, page, limit int, subjectID ...string) (*PaginatedAssignmentsResponse, error) {
-	pagination := NormalizePagination(page, limit)
+	pagination := pkgpagination.Normalize(page, limit, 20, 50)
 
 	hasAccess, err := s.repo.CheckClassAccess(ctx, userID, userRole, classID)
 	if err != nil {
@@ -50,10 +49,7 @@ func (s *service) GetClassAssignments(ctx context.Context, classID, userID strin
 		return nil, err
 	}
 
-	totalPages := 0
-	if total > 0 {
-		totalPages = (total + pagination.Limit - 1) / pagination.Limit
-	}
+	totalPages := pkgpagination.TotalPages(total, pagination.Limit)
 
 	return &PaginatedAssignmentsResponse{
 		Data:       data,
@@ -411,16 +407,13 @@ func (s *service) GetAssignmentComments(ctx context.Context, assignmentID, userI
 		return nil, ErrUnauthorizedAccess
 	}
 
-	pagination := NormalizePagination(page, limit)
+	pagination := pkgpagination.Normalize(page, limit, 20, 50)
 	data, total, err := s.repo.GetPaginatedCommentsByAssignmentID(ctx, assignmentID, pagination)
 	if err != nil {
 		return nil, err
 	}
 
-	totalPages := 0
-	if total > 0 {
-		totalPages = (total + pagination.Limit - 1) / pagination.Limit
-	}
+	totalPages := pkgpagination.TotalPages(total, pagination.Limit)
 
 	return &PaginatedCommentsResponse{
 		Data:       data,

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"backend-lingualoop/pkg/dbutil"
 	"github.com/google/uuid"
 )
 
@@ -378,7 +379,7 @@ func (r *repository) batchGetAttachments(ctx context.Context, annIDs []string) (
 		return result, nil
 	}
 
-	inClause, args := buildInClause(annIDs)
+	inClause, args := dbutil.BuildInClause(annIDs)
 	query := fmt.Sprintf(`
 		SELECT id, announcement_id, type, name, url, file_path, size 
 		FROM announcement_attachments 
@@ -426,7 +427,7 @@ func (r *repository) batchGetPolls(ctx context.Context, annIDs []string, current
 		return result, nil
 	}
 
-	inClausePolls, argsPolls := buildInClause(annIDs)
+	inClausePolls, argsPolls := dbutil.BuildInClause(annIDs)
 	queryPolls := fmt.Sprintf(`
 		SELECT id, announcement_id, question 
 		FROM announcement_polls 
@@ -462,7 +463,7 @@ func (r *repository) batchGetPolls(ctx context.Context, annIDs []string, current
 		return result, nil
 	}
 
-	inClauseOpts, argsOpts := buildInClause(pollIDs)
+	inClauseOpts, argsOpts := dbutil.BuildInClause(pollIDs)
 	queryOpts := fmt.Sprintf(`
 		SELECT 
 			o.id, o.poll_id, o.option_text,
@@ -497,7 +498,7 @@ func (r *repository) batchGetPolls(ctx context.Context, annIDs []string, current
 	}
 
 	if currentUserID != "" {
-		inClauseUserVotes, argsUserVotes := buildInClause(pollIDs)
+		inClauseUserVotes, argsUserVotes := dbutil.BuildInClause(pollIDs)
 		queryUserVotes := fmt.Sprintf(`
 			SELECT poll_id, option_id 
 			FROM announcement_poll_votes 
@@ -536,7 +537,7 @@ func (r *repository) batchGetCommentsCount(ctx context.Context, annIDs []string)
 		return result, nil
 	}
 
-	inClause, args := buildInClause(annIDs)
+	inClause, args := dbutil.BuildInClause(annIDs)
 	query := fmt.Sprintf(`
 		SELECT announcement_id, COUNT(*) AS comments_count
 		FROM announcement_comments

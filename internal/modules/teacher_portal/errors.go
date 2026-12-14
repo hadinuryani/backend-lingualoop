@@ -4,7 +4,6 @@ import "errors"
 
 var (
 	ErrTeacherNotFound        = errors.New("guru tidak ditemukan untuk user ini")
-	ErrNoActiveAcademicYear   = errors.New("tidak ada tahun ajaran aktif")
 	ErrFullNameRequired       = errors.New("nama lengkap tidak boleh kosong")
 	ErrFullNameTooShort       = errors.New("nama lengkap minimal 3 karakter")
 	ErrCurrentPasswordReq     = errors.New("kata sandi saat ini wajib diisi")

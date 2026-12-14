@@ -34,19 +34,26 @@ type StudentScheduleRow struct {
 type DashboardTaskRow struct {
 	ID             string
 	AssignmentID   string
+	ClassID        string
+	SubjectID      string
 	SubjectName    string
 	Title          string
 	TypeLabel      string
+	SubmissionType string
+	QuestionsCount int
 	DeadlineAt     *time.Time
 	SubmittedCount int
 }
 
 type DashboardAnnouncementRow struct {
-	ID          string
-	TeacherName string
-	SubjectName string
-	Content     string
-	CreatedAt   time.Time
+	ID             string
+	ClassID        string
+	SubjectID      string
+	SubjectClassID string
+	TeacherName    string
+	SubjectName    string
+	Content        string
+	CreatedAt      time.Time
 }
 
 type GradeAssessmentRow struct {
