@@ -4,7 +4,9 @@
 -- ============================================================
 
 ALTER TABLE class_announcements
-    ADD COLUMN subject_id CHAR(36) NULL DEFAULT NULL AFTER class_id,
+    ADD COLUMN subject_id CHAR(36) NULL DEFAULT NULL AFTER class_id;
+
+ALTER TABLE class_announcements
     ADD INDEX idx_class_announcements_class_subject (class_id, subject_id);
 
 -- Backfill existing announcements with the author's assigned subject in that class
@@ -20,7 +22,9 @@ SET a.subject_id = tsc.subject_id
 WHERE a.subject_id IS NULL;
 
 ALTER TABLE topics
-    ADD COLUMN subject_id CHAR(36) NULL DEFAULT NULL AFTER class_id,
+    ADD COLUMN subject_id CHAR(36) NULL DEFAULT NULL AFTER class_id;
+
+ALTER TABLE topics
     ADD INDEX idx_topics_class_subject (class_id, subject_id);
 
 -- Backfill existing topics with the subject_id of materials using that topic in that class
