@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
-	"sync"
 	"time"
 
 	"backend-lingualoop/config"
@@ -14,14 +13,17 @@ import (
 	_ "github.com/go-sql-driver/mysql"
 )
 
-// DB adalah instance koneksi database global
-var (
-	DB   *sql.DB
-	once sync.Once
-)
-
-// ConnectDB membuka koneksi ke database dan mengembalikan db instance atau error
+// ConnectDB membuka koneksi runtime API tanpa multiStatements untuk keamanan lebih baik.
 func ConnectDB() (*sql.DB, error) {
+	return connectMySQL(false, "30s")
+}
+
+// ConnectMigrationDB membuka koneksi khusus migration runner dengan multiStatements aktif.
+func ConnectMigrationDB() (*sql.DB, error) {
+	return connectMySQL(true, "120s")
+}
+
+func connectMySQL(multiStatements bool, rwTimeout string) (*sql.DB, error) {
 	cfg := config.GetConfig()
 
 	// Tentukan mode TLS: gunakan DB_TLS jika diatur, selain itu false untuk localhost dan true untuk host remote (cloud DB)
@@ -35,13 +37,16 @@ func ConnectDB() (*sql.DB, error) {
 		}
 	}
 
-	// DSN eksplisit dengan konfigurasi lengkap (sebagaimana best-practice)
-	dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?charset=utf8mb4&collation=utf8mb4_unicode_ci&parseTime=true&loc=Local&multiStatements=true&timeout=15s&readTimeout=120s&writeTimeout=120s&tls=%s",
+	dsn := fmt.Sprintf(
+		"%s:%s@tcp(%s:%s)/%s?charset=utf8mb4&collation=utf8mb4_unicode_ci&parseTime=true&loc=Local&multiStatements=%t&timeout=15s&readTimeout=%s&writeTimeout=%s&tls=%s",
 		cfg.Database.User,
 		cfg.Database.Password,
 		cfg.Database.Host,
 		cfg.Database.Port,
 		cfg.Database.Name,
+		multiStatements,
+		rwTimeout,
+		rwTimeout,
 		tlsMode,
 	)
 
@@ -53,32 +58,18 @@ func ConnectDB() (*sql.DB, error) {
 	// Konfigurasi Connection Pool
 	db.SetMaxOpenConns(cfg.Database.MaxConnections)
 	db.SetMaxIdleConns(cfg.Database.MaxIdleConnections)
-	db.SetConnMaxLifetime(time.Hour)
-	db.SetConnMaxIdleTime(15 * time.Minute)
+	db.SetConnMaxLifetime(15 * time.Minute)
+	db.SetConnMaxIdleTime(5 * time.Minute)
 
-	// Menggunakan PingContext dengan timeout agar aplikasi tidak hang jika DB mati
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// Menggunakan PingContext dengan timeout selaras dengan dial timeout
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
 	if err := db.PingContext(ctx); err != nil {
+		_ = db.Close()
 		return nil, fmt.Errorf("gagal terhubung ke database (Ping timeout): %w", err)
 	}
 
 	slog.Info("Koneksi ke database MySQL berhasil dibentuk")
 	return db, nil
-}
-
-// GetDB mengembalikan instance koneksi database global menggunakan Singleton pattern
-func GetDB() *sql.DB {
-	once.Do(func() {
-		if DB != nil {
-			return
-		}
-		var err error
-		DB, err = ConnectDB()
-		if err != nil {
-			slog.Error("Failed to automatically connect to database in GetDB", "error", err)
-		}
-	})
-	return DB
 }
