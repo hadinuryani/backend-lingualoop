@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"database/sql"
+	"log/slog"
 	"os"
 	"strings"
 
@@ -61,13 +62,24 @@ func SetupApp(db *sql.DB, isProduction bool) *gin.Engine {
 		jwtManager := jwt.NewManager(cfg.JWT.Secret, cfg.JWT.ExpirationHours)
 
 		// Setup Storage
-		baseURL := cfg.App.BaseURL
-		if strings.TrimSpace(os.Getenv("APP_BASE_URL")) == "" {
-			if railwayDomain := strings.TrimSpace(os.Getenv("RAILWAY_PUBLIC_DOMAIN")); railwayDomain != "" {
-				baseURL = "https://" + strings.TrimPrefix(strings.TrimPrefix(railwayDomain, "https://"), "http://")
+		var store storage.Storage
+		if cfg.Storage.Driver == "supabase" {
+			if cfg.Storage.SupabaseURL != "" && cfg.Storage.SupabaseSecretKey != "" && cfg.Storage.SupabaseBucket != "" {
+				store = storage.NewSupabaseStorage(cfg.Storage.SupabaseURL, cfg.Storage.SupabaseSecretKey, cfg.Storage.SupabaseBucket)
+				slog.Info("Storage driver initialized", "driver", "supabase", "bucket", cfg.Storage.SupabaseBucket)
+			} else {
+				slog.Warn("STORAGE_DRIVER=supabase tapi SUPABASE_URL/SUPABASE_SERVICE_KEY/SUPABASE_BUCKET belum lengkap, fallback ke local storage")
 			}
 		}
-		store := storage.NewLocalStorage("./uploads", baseURL+"/uploads")
+		if store == nil {
+			baseURL := cfg.App.BaseURL
+			if strings.TrimSpace(os.Getenv("APP_BASE_URL")) == "" {
+				if railwayDomain := strings.TrimSpace(os.Getenv("RAILWAY_PUBLIC_DOMAIN")); railwayDomain != "" {
+					baseURL = "https://" + strings.TrimPrefix(strings.TrimPrefix(railwayDomain, "https://"), "http://")
+				}
+			}
+			store = storage.NewLocalStorage("./uploads", baseURL+"/uploads")
+		}
 
 		// Register Public Route
 		auth.RegisterRoute(v1, db, jwtManager)

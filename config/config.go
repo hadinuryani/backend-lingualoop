@@ -10,6 +10,7 @@ type Config struct {
 	App      App
 	Database Database
 	JWT      JWT
+	Storage  Storage
 }
 
 var cfg *Config
@@ -25,6 +26,7 @@ func LoadConfig() *Config {
 		App:      LoadAppConfig(),
 		Database: LoadDatabaseConfig(),
 		JWT:      LoadJWTConfig(),
+		Storage:  LoadStorageConfig(),
 	}
 
 	return cfg
