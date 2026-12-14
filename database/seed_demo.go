@@ -38,7 +38,7 @@ type demoTeacherSeed struct {
 func SeedDemoData(ctx context.Context, db *sql.DB) error {
 	slog.Info("Memulai injeksi data simulasi lintas modul (konsisten Guru & Siswa)...")
 
-	if err := SeedUsers(ctx, db); err != nil {
+	if err := SeedDefaultTestUsers(ctx, db); err != nil {
 		return err
 	}
 

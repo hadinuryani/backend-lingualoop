@@ -11,109 +11,204 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
-	"strconv"
 )
 
 type Migration struct {
-	Version  int
-	Name     string
-	Checksum string
-	FilePath string
+	Version      int
+	Name         string
+	Checksum     string
+	FilePath     string
+	DownFilePath string
 }
 
-var migrationFileRegex = regexp.MustCompile(`^([0-9]{3})_(.+)\.sql$`)
+type MigrationStatus struct {
+	Version   int
+	Name      string
+	Applied   bool
+	HasDown   bool
+	AppliedAt *time.Time
+}
 
+var migrationFileRegex = regexp.MustCompile(`^([0-9]{3})_(.+?)(?:\.(up|down))?\.sql$`)
+
+// RunMigrations menjalankan semua migrasi pending (backward-compatible wrapper untuk RunMigrationsUp).
 func RunMigrations(ctx context.Context, db *sql.DB, migrationsDir string) error {
-	// 1. Ambil koneksi khusus untuk mengunci (GET_LOCK)
+	return RunMigrationsUp(ctx, db, migrationsDir, 0)
+}
+
+// RunMigrationsUp menjalankan migrasi pending secara berurutan (steps <= 0 berarti semua pending).
+func RunMigrationsUp(ctx context.Context, db *sql.DB, migrationsDir string, steps int) error {
+	return withMigrationLock(ctx, db, func(conn *sql.Conn) error {
+		applied, migrations, err := loadAndVerifyMigrations(conn, ctx, migrationsDir)
+		if err != nil {
+			return err
+		}
+		if len(migrations) == 0 {
+			slog.Info("Tidak ada file migrasi ditemukan di: " + migrationsDir)
+			return nil
+		}
+
+		pending := filterPending(migrations, applied)
+		if len(pending) == 0 {
+			slog.Info("Database sudah up-to-date. Tidak ada migrasi baru.")
+			return nil
+		}
+		if steps > 0 && steps < len(pending) {
+			pending = pending[:steps]
+		}
+
+		slog.Info(fmt.Sprintf("Ditemukan %d migrasi yang akan dijalankan (UP)...", len(pending)))
+		for _, m := range pending {
+			slog.Info(fmt.Sprintf("Menjalankan migrasi UP: %03d (%s)", m.Version, m.Name))
+			if err := executeUpMigration(conn, ctx, m); err != nil {
+				return fmt.Errorf("gagal menjalankan migrasi %03d: %w", m.Version, err)
+			}
+			slog.Info(fmt.Sprintf("Berhasil UP: %03d", m.Version))
+		}
+
+		slog.Info(fmt.Sprintf("Semua %d migrasi UP berhasil dijalankan!", len(pending)))
+		return nil
+	})
+}
+
+// RunMigrationsDown melakukan rollback migrasi yang sudah diterapkan secara terbalik (steps <= 0 berarti semua).
+func RunMigrationsDown(ctx context.Context, db *sql.DB, migrationsDir string, steps int) error {
+	return withMigrationLock(ctx, db, func(conn *sql.Conn) error {
+		applied, migrations, err := loadAndVerifyMigrations(conn, ctx, migrationsDir)
+		if err != nil {
+			return err
+		}
+
+		var toRollback []Migration
+		for i := len(migrations) - 1; i >= 0; i-- {
+			m := migrations[i]
+			if _, ok := applied[m.Version]; ok {
+				toRollback = append(toRollback, m)
+			}
+		}
+
+		if len(toRollback) == 0 {
+			slog.Info("Tidak ada migrasi yang perlu di-rollback.")
+			return nil
+		}
+		if steps > 0 && steps < len(toRollback) {
+			toRollback = toRollback[:steps]
+		}
+
+		// Validasi pre-flight: pastikan semua migrasi target memiliki file .down.sql sebelum eksekusi.
+		for _, m := range toRollback {
+			if m.DownFilePath == "" {
+				return fmt.Errorf("migrasi %03d (%s) tidak memiliki file rollback '%03d_%s.down.sql'", m.Version, m.Name, m.Version, m.Name)
+			}
+		}
+
+		slog.Info(fmt.Sprintf("Menjalankan rollback (DOWN) untuk %d migrasi...", len(toRollback)))
+		for _, m := range toRollback {
+			slog.Info(fmt.Sprintf("Rollback migrasi DOWN: %03d (%s)", m.Version, m.Name))
+			if err := executeDownMigration(conn, ctx, m); err != nil {
+				return fmt.Errorf("gagal rollback migrasi %03d: %w", m.Version, err)
+			}
+			slog.Info(fmt.Sprintf("Berhasil DOWN: %03d", m.Version))
+		}
+
+		slog.Info(fmt.Sprintf("Semua %d migrasi DOWN berhasil di-rollback!", len(toRollback)))
+		return nil
+	})
+}
+
+// GetMigrationStatus mengembalikan status setiap file migrasi (applied/pending dan ketersediaan .down.sql).
+func GetMigrationStatus(ctx context.Context, db *sql.DB, migrationsDir string) ([]MigrationStatus, error) {
+	var statuses []MigrationStatus
+	err := withMigrationLock(ctx, db, func(conn *sql.Conn) error {
+		applied, migrations, err := loadAndVerifyMigrations(conn, ctx, migrationsDir)
+		if err != nil {
+			return err
+		}
+		appliedAtMap, err := getAppliedTimestamps(conn, ctx)
+		if err != nil {
+			return err
+		}
+
+		statuses = make([]MigrationStatus, 0, len(migrations))
+		for _, m := range migrations {
+			_, isApplied := applied[m.Version]
+			var ts *time.Time
+			if t, ok := appliedAtMap[m.Version]; ok {
+				tCopy := t
+				ts = &tCopy
+			}
+			statuses = append(statuses, MigrationStatus{
+				Version:   m.Version,
+				Name:      m.Name,
+				Applied:   isApplied,
+				HasDown:   m.DownFilePath != "",
+				AppliedAt: ts,
+			})
+		}
+		return nil
+	})
+	return statuses, err
+}
+
+func withMigrationLock(ctx context.Context, db *sql.DB, fn func(conn *sql.Conn) error) error {
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		return fmt.Errorf("gagal mendapatkan koneksi db: %w", err)
 	}
 	defer conn.Close()
 
-	// Ambil lock
 	var lockAcquired int
-	err = conn.QueryRowContext(ctx, "SELECT GET_LOCK(CONCAT('lingualoop_migration_', DATABASE()), 10)").Scan(&lockAcquired)
-	if err != nil {
+	if err := conn.QueryRowContext(ctx, "SELECT GET_LOCK(CONCAT('lingualoop_migration_', DATABASE()), 10)").Scan(&lockAcquired); err != nil {
 		return fmt.Errorf("gagal mencoba acquire lock: %w", err)
 	}
 	if lockAcquired != 1 {
 		return fmt.Errorf("migration lock sedang digunakan oleh proses lain, harap tunggu")
 	}
-	// Pastikan lock dilepas saat fungsi selesai
 	defer func() {
 		_, _ = conn.ExecContext(ctx, "SELECT RELEASE_LOCK(CONCAT('lingualoop_migration_', DATABASE()))")
 	}()
 
 	slog.Info("Migration lock acquired")
 
-	// 2. Buat/Update tabel schema_migrations
 	if err := createMigrationsTable(conn, ctx); err != nil {
 		return fmt.Errorf("gagal membuat tabel schema_migrations: %w", err)
 	}
 
-	// 3. Ambil daftar migrasi yang sudah dijalankan
+	return fn(conn)
+}
+
+func loadAndVerifyMigrations(conn *sql.Conn, ctx context.Context, migrationsDir string) (map[int]Migration, []Migration, error) {
 	applied, err := getAppliedMigrations(conn, ctx)
 	if err != nil {
-		return fmt.Errorf("gagal mengambil daftar migrasi: %w", err)
+		return nil, nil, fmt.Errorf("gagal mengambil daftar migrasi: %w", err)
 	}
 
-	// 4. Scan folder migrations/
 	migrations, err := scanMigrationFiles(migrationsDir)
 	if err != nil {
-		return fmt.Errorf("gagal scan file migrasi: %w", err)
+		return nil, nil, fmt.Errorf("gagal scan file migrasi: %w", err)
 	}
 
-	if len(migrations) == 0 {
-		slog.Info("Tidak ada file migrasi ditemukan di: " + migrationsDir)
-		return nil
-	}
-
-	// 5. Verifikasi Integritas (Duplicate, Checksum, Missing)
-	if err := verifyMigrations(migrations, applied); err != nil {
-		return fmt.Errorf("verifikasi migrasi gagal: %w", err)
-	}
-
-	// 6. Filter hanya yang belum dijalankan
-	pending := filterPending(migrations, applied)
-
-	if len(pending) == 0 {
-		slog.Info("Database sudah up-to-date. Tidak ada migrasi baru.")
-		return nil
-	}
-
-	// 7. Eksekusi migrasi yang pending secara berurutan
-	slog.Info(fmt.Sprintf("Ditemukan %d migrasi yang perlu dijalankan...", len(pending)))
-
-	for _, m := range pending {
-		slog.Info(fmt.Sprintf("Menjalankan migrasi: %03d (%s)", m.Version, m.Name))
-
-		if err := executeMigration(conn, ctx, m); err != nil {
-			return fmt.Errorf("gagal menjalankan migrasi %03d: %w", m.Version, err)
+	if len(migrations) > 0 {
+		if err := verifyMigrations(migrations, applied); err != nil {
+			return nil, nil, fmt.Errorf("verifikasi migrasi gagal: %w", err)
 		}
-
-		slog.Info(fmt.Sprintf("Berhasil: %03d", m.Version))
 	}
 
-	slog.Info(fmt.Sprintf("Semua %d migrasi berhasil dijalankan!", len(pending)))
-	return nil
+	return applied, migrations, nil
 }
 
 func createMigrationsTable(conn *sql.Conn, ctx context.Context) error {
-	// Pengecekan tipe data kolom version untuk memutuskan perlunya Drop
 	var columnType string
 	err := conn.QueryRowContext(ctx, "SELECT DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'schema_migrations' AND COLUMN_NAME = 'version' AND TABLE_SCHEMA = DATABASE()").Scan(&columnType)
-	
 	if err != nil && err != sql.ErrNoRows {
 		return err
 	}
-	
-	// Jika tabel sudah ada dan kolom version bukan int (yaitu varchar peninggalan lama), lakukan ALTER TABLE
+
 	if err == nil && !strings.Contains(strings.ToLower(columnType), "int") {
 		slog.Warn("Tabel schema_migrations lama terdeteksi (tipe varchar). Akan dilakukan ALTER TABLE untuk mengupgrade skema migration runner.")
-		
 		alterQuery := `
 			ALTER TABLE schema_migrations 
 			DROP PRIMARY KEY,
@@ -158,15 +253,32 @@ func getAppliedMigrations(conn *sql.Conn, ctx context.Context) (map[int]Migratio
 	return applied, rows.Err()
 }
 
-func scanMigrationFiles(dir string) ([]Migration, error) {
-	var migrations []Migration
+func getAppliedTimestamps(conn *sql.Conn, ctx context.Context) (map[int]time.Time, error) {
+	result := make(map[int]time.Time)
+	rows, err := conn.QueryContext(ctx, "SELECT version, applied_at FROM schema_migrations")
+	if err != nil {
+		return result, err
+	}
+	defer rows.Close()
 
+	for rows.Next() {
+		var v int
+		var t time.Time
+		if err := rows.Scan(&v, &t); err != nil {
+			return result, err
+		}
+		result[v] = t
+	}
+	return result, rows.Err()
+}
+
+func scanMigrationFiles(dir string) ([]Migration, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("tidak dapat membaca folder %s: %w", dir, err)
 	}
 
-	seenVersions := make(map[int]string)
+	byVersion := make(map[int]*Migration)
 
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sql") {
@@ -175,38 +287,55 @@ func scanMigrationFiles(dir string) ([]Migration, error) {
 
 		filename := entry.Name()
 		matches := migrationFileRegex.FindStringSubmatch(filename)
-		if len(matches) != 3 {
-			return nil, fmt.Errorf("format nama file migrasi tidak valid: %s (Harus sesuai regex ^([0-9]{3})_(.+)\\.sql$)", filename)
+		if len(matches) != 4 {
+			return nil, fmt.Errorf("format nama file migrasi tidak valid: %s (Harus sesuai format NNN_nama.sql, NNN_nama.up.sql, atau NNN_nama.down.sql)", filename)
 		}
 
-		versionStr := matches[1]
-		name := matches[2]
-		
-		version, err := strconv.Atoi(versionStr)
+		version, err := strconv.Atoi(matches[1])
 		if err != nil {
 			return nil, fmt.Errorf("gagal parsing versi migrasi dari file %s", filename)
 		}
-
-		if existingFile, exists := seenVersions[version]; exists {
-			return nil, fmt.Errorf("DUPLICATE MIGRATION VERSION TERDETEKSI: Versi %03d dipakai oleh '%s' dan '%s'", version, existingFile, filename)
+		name := matches[2]
+		direction := matches[3]
+		if direction == "" {
+			direction = "up"
 		}
-		seenVersions[version] = filename
+
+		m, exists := byVersion[version]
+		if !exists {
+			m = &Migration{Version: version, Name: name}
+			byVersion[version] = m
+		}
 
 		filePath := filepath.Join(dir, filename)
+		if direction == "down" {
+			if m.DownFilePath != "" {
+				return nil, fmt.Errorf("DUPLICATE DOWN MIGRATION: Versi %03d dipakai oleh '%s' dan '%s'", version, filepath.Base(m.DownFilePath), filename)
+			}
+			m.DownFilePath = filePath
+			continue
+		}
+
+		if m.FilePath != "" {
+			return nil, fmt.Errorf("DUPLICATE MIGRATION VERSION TERDETEKSI: Versi %03d dipakai oleh '%s' dan '%s'", version, filepath.Base(m.FilePath), filename)
+		}
 		checksum, err := calculateChecksum(filePath)
 		if err != nil {
 			return nil, fmt.Errorf("gagal menghitung checksum file %s: %w", filename, err)
 		}
-
-		migrations = append(migrations, Migration{
-			Version:  version,
-			Name:     name,
-			Checksum: checksum,
-			FilePath: filePath,
-		})
+		m.Name = name
+		m.FilePath = filePath
+		m.Checksum = checksum
 	}
 
-	// Sort berdasarkan integer version
+	migrations := make([]Migration, 0, len(byVersion))
+	for _, m := range byVersion {
+		if m.FilePath == "" {
+			return nil, fmt.Errorf("file rollback '%s' ditemukan tanpa file migrasi UP untuk versi %03d", filepath.Base(m.DownFilePath), m.Version)
+		}
+		migrations = append(migrations, *m)
+	}
+
 	sort.Slice(migrations, func(i, j int) bool {
 		return migrations[i].Version < migrations[j].Version
 	})
@@ -231,24 +360,17 @@ func verifyMigrations(migrations []Migration, applied map[int]Migration) error {
 		}
 	}
 
-	// Cek out-of-order dari sisi file yang akan di-apply
 	for _, m := range migrations {
 		if appliedM, exists := applied[m.Version]; exists {
-			// Sudah di-apply, cek apakah file dimodifikasi
-			// Hanya bandingkan checksum jika appliedM.Checksum tidak kosong (bisa jadi kosong akibat dari ALTER TABLE versi lama)
 			if appliedM.Checksum != "" && appliedM.Checksum != m.Checksum {
 				return fmt.Errorf("MODIFIED MIGRATION TERDETEKSI: File '%s' (Versi %d) telah diubah setelah dijalankan. Checksum DB: %s, File: %s", m.FilePath, m.Version, appliedM.Checksum, m.Checksum)
 			}
-		} else {
-			// Belum di-apply, cek apakah ini out-of-order
-			if m.Version < maxAppliedVersion {
-				return fmt.Errorf("MISSING MIGRATION TERDETEKSI: Versi %d ('%s') terlewat dan ada versi lebih baru yang sudah berjalan di database", m.Version, m.FilePath)
-			}
+		} else if m.Version < maxAppliedVersion {
+			return fmt.Errorf("MISSING MIGRATION TERDETEKSI: Versi %d ('%s') terlewat dan ada versi lebih baru yang sudah berjalan di database", m.Version, m.FilePath)
 		}
 	}
 
-	// Cek missing file: ada di database tapi file fisiknya hilang
-	fileMap := make(map[int]Migration)
+	fileMap := make(map[int]Migration, len(migrations))
 	for _, m := range migrations {
 		fileMap[m.Version] = m
 	}
@@ -271,37 +393,26 @@ func filterPending(all []Migration, applied map[int]Migration) []Migration {
 	return pending
 }
 
-func executeMigration(conn *sql.Conn, ctx context.Context, m Migration) error {
-	content, err := os.ReadFile(m.FilePath)
+func executeUpMigration(conn *sql.Conn, ctx context.Context, m Migration) error {
+	sqlContent, err := readNonEmptySQL(m.FilePath)
 	if err != nil {
-		return fmt.Errorf("gagal membaca file %s: %w", m.FilePath, err)
-	}
-
-	sqlContent := string(content)
-	if strings.TrimSpace(sqlContent) == "" {
-		return fmt.Errorf("file migrasi kosong: %s", m.FilePath)
+		return err
 	}
 
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("gagal memulai transaksi migrasi: %w", err)
 	}
+	defer tx.Rollback()
 
-	// Eksekusi keseluruhan isi file
-	// MySQL Driver akan mengeksekusi multi-statement karena kita menambah multiStatements=true di DSN
-	_, err = tx.ExecContext(ctx, sqlContent)
-	if err != nil {
-		tx.Rollback()
+	if _, err := tx.ExecContext(ctx, sqlContent); err != nil {
 		return fmt.Errorf("gagal menjalankan query migrasi: %w", err)
 	}
 
-	// Catat migrasi yang sudah dijalankan
-	_, err = tx.ExecContext(ctx, 
+	if _, err := tx.ExecContext(ctx,
 		"INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?)",
 		m.Version, m.Name, m.Checksum, time.Now(),
-	)
-	if err != nil {
-		tx.Rollback()
+	); err != nil {
 		return fmt.Errorf("gagal mencatat migrasi ke schema_migrations: %w", err)
 	}
 
@@ -349,4 +460,39 @@ func DropAllTables(ctx context.Context, db *sql.DB) error {
 
 	slog.Info("Semua tabel di database berhasil di-drop.")
 	return nil
+}
+
+func executeDownMigration(conn *sql.Conn, ctx context.Context, m Migration) error {
+	sqlContent, err := readNonEmptySQL(m.DownFilePath)
+	if err != nil {
+		return err
+	}
+
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("gagal memulai transaksi rollback: %w", err)
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(ctx, sqlContent); err != nil {
+		return fmt.Errorf("gagal menjalankan query rollback: %w", err)
+	}
+
+	if _, err := tx.ExecContext(ctx, "DELETE FROM schema_migrations WHERE version = ?", m.Version); err != nil {
+		return fmt.Errorf("gagal menghapus catatan versi dari schema_migrations: %w", err)
+	}
+
+	return tx.Commit()
+}
+
+func readNonEmptySQL(path string) (string, error) {
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("gagal membaca file %s: %w", path, err)
+	}
+	sqlContent := string(content)
+	if strings.TrimSpace(sqlContent) == "" {
+		return "", fmt.Errorf("file migrasi kosong: %s", path)
+	}
+	return sqlContent, nil
 }
