@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"time"
 
 	"backend-lingualoop/config"
 	_ "backend-lingualoop/docs"
@@ -44,8 +45,12 @@ func SetupApp(db *sql.DB, isProduction bool) *gin.Engine {
 		gin.SetMode(gin.ReleaseMode)
 	}
 
-	// 2. Inisialisasi router
+	// 2. Inisialisasi router & trusted proxies
 	router := gin.Default()
+	trustedProxies := parseTrustedProxies(os.Getenv("TRUSTED_PROXIES"))
+	if err := router.SetTrustedProxies(trustedProxies); err != nil {
+		slog.Warn("Gagal mengkonfigurasi trusted proxies", "error", err)
+	}
 
 	// 3. Pasang Global Middleware (seperti CORS)
 	router.Use(middleware.CORS())
@@ -53,9 +58,11 @@ func SetupApp(db *sql.DB, isProduction bool) *gin.Engine {
 	// Static Route untuk file publik
 	router.Static("/uploads/public", "./uploads/public")
 
-	// 4. Setup API Grouping & Versioning
+	// 4. Setup API Grouping, Versioning & Global Rate Limit
+	apiLimiter := middleware.NewRateLimiter(120, time.Minute)
 	api := router.Group("/api")
 	v1 := api.Group("/v1")
+	v1.Use(apiLimiter.Middleware())
 	{
 		// Registrasi Modul Fitur untuk V1
 		cfg := config.GetConfig()
@@ -146,4 +153,24 @@ func SetupApp(db *sql.DB, isProduction bool) *gin.Engine {
 	}
 
 	return router
+}
+
+func parseTrustedProxies(raw string) []string {
+	trimmed := strings.TrimSpace(raw)
+	if strings.EqualFold(trimmed, "none") {
+		return nil
+	}
+	if trimmed != "" {
+		parts := strings.Split(trimmed, ",")
+		proxies := make([]string, 0, len(parts))
+		for _, p := range parts {
+			if item := strings.TrimSpace(p); item != "" {
+				proxies = append(proxies, item)
+			}
+		}
+		if len(proxies) > 0 {
+			return proxies
+		}
+	}
+	return []string{"127.0.0.1/32", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"}
 }
